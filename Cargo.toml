@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/rvt-lint",
+    "crates/tree-sitter-rvt",
 ]
 resolver = "2"
 
@@ -12,9 +13,10 @@ authors = ["Gage Howe"]
 [workspace.dependencies]
 clap = { version = "4.5", features = ["derive"] }
 tree-sitter = "0.24"
+tree-sitter-rvt = { path = "crates/tree-sitter-rvt" }
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 unused_variables = "warn"
 
 [workspace.lints.clippy]

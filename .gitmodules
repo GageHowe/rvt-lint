@@ -1,0 +1,3 @@
+[submodule "vendor/tree-sitter-rvt"]
+	path = vendor/tree-sitter-rvt
+	url = https://github.com/GageHowe/zed-rvt

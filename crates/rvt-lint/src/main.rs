@@ -1,6 +1,6 @@
 use clap::Parser;
 use std::path::{Path, PathBuf};
-use tree_sitter::{Language, Parser as TSParser, Query, QueryCursor};
+use tree_sitter::Parser as TSParser;
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -17,15 +17,13 @@ struct Args {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
 
-    // TODO: Load the RVT language grammar
-    // extern "C" { fn tree_sitter_rvt() -> Language; }
-    // let language = unsafe { tree_sitter_rvt() };
+    let language = tree_sitter_rvt::language();
     
     let mut parser = TSParser::new();
-    // parser.set_language(&language)?;
+    parser.set_language(&language)?;
 
-    for file_path in args.files {
-        if let Err(e) = lint_file(&mut parser, &file_path, &args) {
+    for file_path in &args.files {
+        if let Err(e) = lint_file(&mut parser, file_path, &args) {
             eprintln!("Error processing {}: {}", file_path.display(), e);
         }
     }

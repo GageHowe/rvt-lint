@@ -1,0 +1,17 @@
+[package]
+name = "tree-sitter-rvt"
+version = "0.1.0"
+edition = "2021"
+authors = ["Gage Howe"]
+
+[dependencies]
+tree-sitter = "0.24"
+
+[build-dependencies]
+cc = "1.0"
+
+[lints]
+workspace = true
+
+[package.metadata.clippy]
+# Some tree-sitter grammars might need more specific config if they were generated
