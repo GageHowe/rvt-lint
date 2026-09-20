@@ -1,6 +1,8 @@
+use anyhow::Context;
 use clap::Parser;
 use std::path::{Path, PathBuf};
-use tree_sitter::Parser as TSParser;
+
+mod parser;
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -14,45 +16,36 @@ struct Args {
     show_ast: bool,
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> anyhow::Result<()> {
     let args = Args::parse();
 
-    let language = tree_sitter_rvt::language();
-    
-    let mut parser = TSParser::new();
-    parser.set_language(&language)?;
-
     for file_path in &args.files {
-        if let Err(e) = lint_file(&mut parser, file_path, &args) {
-            eprintln!("Error processing {}: {}", file_path.display(), e);
+        if let Err(e) = lint_file(file_path, &args) {
+            eprintln!("Error processing {}: {:?}", file_path.display(), e);
         }
     }
 
     Ok(())
 }
 
-fn lint_file(parser: &mut TSParser, path: &Path, args: &Args) -> Result<(), Box<dyn std::error::Error>> {
-    let source_code = std::fs::read_to_string(path)?;
-    let tree = parser.parse(&source_code, None).ok_or("Failed to parse")?;
+fn lint_file(path: &Path, args: &Args) -> anyhow::Result<()> {
+    let source_code = std::fs::read_to_string(path)
+        .with_context(|| format!("Failed to read file: {}", path.display()))?;
+    
+    let ast = parser::parse(&source_code)
+        .with_context(|| format!("Failed to parse file: {}", path.display()))?;
 
     if args.show_ast {
-        println!("AST for {}:", path.display());
-        println!("{}", tree.root_node().to_sexp());
+        println!("AST for {}: (Dummy AST implemented)", path.display());
     }
 
-    // Example: Run a query to find issues
-    // let query_source = "(some_node_type) @error";
-    // let query = Query::new(&parser.language().unwrap(), query_source)?;
-    // let mut cursor = QueryCursor::new();
-    // let matches = cursor.matches(&query, tree.root_node(), source_code.as_bytes());
-
-    // for m in matches {
-    //     for capture in m.captures {
-    //         let range = capture.node.range();
-    //         println!("{}:{}:{}: Found issue", path.display(), range.start_point.row + 1, range.start_point.column + 1);
-    //     }
-    // }
+    // Run lint rules against the AST here
+    check_rules(&ast, path);
 
     println!("Finished linting {}", path.display());
     Ok(())
+}
+
+fn check_rules(_ast: &parser::Ast, _path: &Path) {
+    // Implement linting logic here
 }

@@ -1,0 +1,10 @@
+// Sample RVT file
+enum MyEnum {
+    Value1,
+    Value2
+}
+
+struct MyStruct {
+    field1: MyEnum,
+    field2: int
+}
