@@ -6,7 +6,8 @@ authors.workspace = true
 
 [dependencies]
 clap.workspace = true
-thiserror.workspace = true
+tree-sitter.workspace = true
+tree-sitter-rvt = { path = "../tree-sitter-rvt" }
 anyhow.workspace = true
 
 [lints]

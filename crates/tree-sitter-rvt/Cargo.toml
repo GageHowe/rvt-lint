@@ -1,0 +1,13 @@
+[package]
+name = "tree-sitter-rvt"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tree-sitter.workspace = true
+
+[build-dependencies]
+cc = "1.0"
+
+[lints]
+workspace = true
