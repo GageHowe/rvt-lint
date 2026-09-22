@@ -1,0 +1,5 @@
+-- Invalid: Unclosed do block
+on init: do
+   if game.score_to_win == 0 then
+      global.number[0] = 1
+-- missing end/end

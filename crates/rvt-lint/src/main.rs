@@ -38,11 +38,48 @@ fn lint_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Result<
     let tree = parser.parse(&source_code, None)
         .context("Failed to parse")?;
 
+    let root = tree.root_node();
+    
     if args.show_ast {
         println!("AST for {}:", path.display());
-        println!("{}", tree.root_node().to_sexp());
+        println!("{}", root.to_sexp());
     }
 
-    println!("Finished linting {}", path.display());
+    if root.has_error() {
+        eprintln!("LINT ERROR: {} contains syntax errors.", path.display());
+        report_errors(root, path);
+    } else {
+        println!("{} passed syntax check.", path.display());
+    }
+
     Ok(())
+}
+
+fn report_errors(node: tree_sitter::Node, path: &Path) {
+    if node.is_error() {
+        let range = node.range();
+        eprintln!(
+            "  -> Syntax error at line {}, col {}",
+            range.start_point.row + 1,
+            range.start_point.column + 1
+        );
+    } else if node.is_missing() {
+        let range = node.range();
+        eprintln!(
+            "  -> Missing node '{}' at line {}, col {}",
+            node.kind(),
+            range.start_point.row + 1,
+            range.start_point.column + 1
+        );
+    }
+
+    let mut cursor = node.walk();
+    if cursor.goto_first_child() {
+        loop {
+            report_errors(cursor.node(), path);
+            if !cursor.goto_next_sibling() {
+                break;
+            }
+        }
+    }
 }
