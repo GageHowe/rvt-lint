@@ -1,0 +1,7 @@
+on death: do
+    -- first block
+end
+
+on death: do
+    -- second block (error)
+end
