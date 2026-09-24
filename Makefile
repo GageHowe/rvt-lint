@@ -1,9 +1,12 @@
-.PHONY: all build install clean test
+.PHONY: all build install clean test grammar
 
 PREFIX ?= /usr/local
 BIN_DIR = $(PREFIX)/bin
 
 all: build
+
+grammar:
+	cd crates/tree-sitter-rvt && npm install && npx tree-sitter generate
 
 build:
 	cargo build --release
