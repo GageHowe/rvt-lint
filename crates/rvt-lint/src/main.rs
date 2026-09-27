@@ -6,7 +6,8 @@ use tree_sitter::{Parser as TSParser, Query, QueryCursor, StreamingIterator};
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct Args {
-    /// Path to the RVT file(s) to lint (reads from stdin if not provided or if '-' is used)
+    /// Path to the RVT file(s) to lint
+    #[arg(required = true)]
     files: Vec<PathBuf>,
 
     /// Print the abstract syntax tree
@@ -25,34 +26,19 @@ fn main() -> anyhow::Result<()> {
     let language = tree_sitter_rvt::language();
     parser.set_language(&language).context("Error loading RVT grammar")?;
 
-    if args.files.is_empty() || args.files.iter().any(|p| p == Path::new("-")) {
-        process_input(&mut parser, None, &args)?;
-    } else {
-        for file_path in &args.files {
-            if file_path == Path::new("-") {
-                process_input(&mut parser, None, &args)?;
-            } else {
-                process_input(&mut parser, Some(file_path), &args)?;
-            }
+    for file_path in &args.files {
+        if let Err(e) = process_file(&mut parser, file_path, &args) {
+            eprintln!("Error processing {}: {:?}", file_path.display(), e);
         }
     }
 
     Ok(())
 }
 
-fn process_input(parser: &mut TSParser, path: Option<&Path>, args: &Args) -> anyhow::Result<()> {
-    let (source_code, display_name) = if let Some(p) = path {
-        (
-            std::fs::read_to_string(p)
-                .with_context(|| format!("Failed to read file: {}", p.display()))?,
-            p.display().to_string(),
-        )
-    } else {
-        use std::io::Read;
-        let mut buffer = String::new();
-        std::io::stdin().read_to_string(&mut buffer).context("Failed to read from stdin")?;
-        (buffer, "stdin".to_string())
-    };
+fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Result<()> {
+    let source_code = std::fs::read_to_string(path)
+        .with_context(|| format!("Failed to read file: {}", path.display()))?;
+    let display_name = path.display().to_string();
 
     let tree = parser.parse(&source_code, None)
         .context("Failed to parse")?;
@@ -74,9 +60,6 @@ fn process_input(parser: &mut TSParser, path: Option<&Path>, args: &Args) -> any
     check_duplicate_on_init(&tree, &source_code, &display_name, &mut lint_errors);
 
     if args.fix && !lint_errors.is_empty() {
-        if path.is_none() {
-            anyhow::bail!("Cannot apply fixes to stdin. Please provide a file path.");
-        }
         let mut fixed_source = source_code.clone();
         let mut offset: i64 = 0;
 
@@ -94,10 +77,8 @@ fn process_input(parser: &mut TSParser, path: Option<&Path>, args: &Args) -> any
         }
 
         if source_code != fixed_source {
-            if let Some(p) = path {
-                std::fs::write(p, fixed_source)?;
-                println!("Successfully wrote fixes to {}", p.display());
-            }
+            std::fs::write(path, fixed_source)?;
+            println!("Successfully wrote fixes to {}", path.display());
         }
     } else {
         for error in &lint_errors {
