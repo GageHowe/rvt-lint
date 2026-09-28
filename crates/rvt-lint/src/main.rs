@@ -1,14 +1,16 @@
 use anyhow::Context;
 use clap::Parser;
+use colored::*;
+use glob::glob;
 use std::path::{Path, PathBuf};
 use tree_sitter::{Parser as TSParser, Query, QueryCursor, StreamingIterator};
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct Args {
-    /// Path to the RVT file(s) to lint
+    /// Path to the RVT file(s) or glob patterns to lint
     #[arg(required = true)]
-    files: Vec<PathBuf>,
+    files: Vec<String>,
 
     /// Print the abstract syntax tree
     #[arg(long)]
@@ -19,6 +21,11 @@ struct Args {
     fix: bool,
 }
 
+struct LintResult {
+    path: PathBuf,
+    passed: bool,
+}
+
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
 
@@ -26,16 +33,41 @@ fn main() -> anyhow::Result<()> {
     let language = tree_sitter_rvt::language();
     parser.set_language(&language).context("Error loading RVT grammar")?;
 
-    for file_path in &args.files {
-        if let Err(e) = process_file(&mut parser, file_path, &args) {
-            eprintln!("Error processing {}: {:?}", file_path.display(), e);
+    let mut results = Vec::new();
+
+    for pattern in &args.files {
+        if pattern.contains('*') || pattern.contains('?') {
+            for entry in glob(pattern).context("Failed to read glob pattern")? {
+                let path = entry?;
+                if path.is_file() {
+                    results.push(LintResult {
+                        passed: process_file(&mut parser, &path, &args).is_ok_and(|p| p),
+                        path,
+                    });
+                }
+            }
+        } else {
+            let path = PathBuf::from(pattern);
+            results.push(LintResult {
+                passed: process_file(&mut parser, &path, &args).is_ok_and(|p| p),
+                path,
+            });
+        }
+    }
+
+    println!("\nSummary:");
+    for result in results {
+        if result.passed {
+            println!("  {} {}", result.path.display(), "PASSED".green());
+        } else {
+            println!("  {} {}", result.path.display(), "FAILED".red());
         }
     }
 
     Ok(())
 }
 
-fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Result<()> {
+fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Result<bool> {
     let source_code = std::fs::read_to_string(path)
         .with_context(|| format!("Failed to read file: {}", path.display()))?;
     let display_name = path.display().to_string();
@@ -51,15 +83,20 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
     let mut lint_errors = Vec::new();
 
     // 1. Syntax Check
-    if tree.root_node().has_error() {
+    let has_syntax_errors = if tree.root_node().has_error() {
         report_syntax_errors(tree.root_node(), &display_name, &source_code);
-    }
+        true
+    } else {
+        false
+    };
 
-    // 2. Logic Check: Duplicate "on death"
+    // 2. Logic Checks
     check_duplicate_on_death(&tree, &source_code, &display_name, &mut lint_errors);
     check_duplicate_on_init(&tree, &source_code, &display_name, &mut lint_errors);
 
-    if args.fix && !lint_errors.is_empty() {
+    let has_lint_errors = !lint_errors.is_empty();
+
+    if args.fix && has_lint_errors {
         let mut fixed_source = source_code.clone();
         let mut offset: i64 = 0;
 
@@ -83,7 +120,8 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
     } else {
         for error in &lint_errors {
             eprintln!(
-                "LINT ERROR [{}:{}:{}]: {}",
+                "{} [{}:{}:{}]: {}",
+                "LINT ERROR".bold().red(),
                 display_name,
                 error.range.start_point.row + 1,
                 error.range.start_point.column + 1,
@@ -92,13 +130,7 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
         }
     }
 
-    if tree.root_node().has_error() || !lint_errors.is_empty() {
-        // reported above
-    } else {
-        println!("{} passed checks.", display_name);
-    }
-
-    Ok(())
+    Ok(!has_syntax_errors && !has_lint_errors)
 }
 
 struct LintError {
@@ -170,25 +202,31 @@ fn check_duplicate_on_init(tree: &tree_sitter::Tree, source: &str, _display_name
 }
 
 fn report_syntax_errors(node: tree_sitter::Node, display_name: &str, source: &str) {
-    if node.is_error() {
+    if node.is_error() || node.is_missing() {
         let range = node.range();
-        let snippet = &source[range.start_byte..range.end_byte];
+        let line_idx = range.start_point.row;
+        let col_idx = range.start_point.column;
+        let lines: Vec<&str> = source.lines().collect();
+        let line_content = lines.get(line_idx).unwrap_or(&"");
+
+        let msg = if node.is_missing() {
+            format!("Missing expected '{}'", node.kind())
+        } else {
+            "Unexpected token(s)".to_string()
+        };
+
         eprintln!(
-            "SYNTAX ERROR [{}:{}:{}]: Unexpected token(s) '{}'",
+            "{} [{}:{}:{}]: {}",
+            "SYNTAX ERROR".bold().red(),
             display_name,
-            range.start_point.row + 1,
-            range.start_point.column + 1,
-            snippet.trim()
+            line_idx + 1,
+            col_idx + 1,
+            msg
         );
-    } else if node.is_missing() {
-        let range = node.range();
-        eprintln!(
-            "SYNTAX ERROR [{}:{}:{}]: Missing expected '{}'",
-            display_name,
-            range.start_point.row + 1,
-            range.start_point.column + 1,
-            node.kind()
-        );
+        eprintln!(" {:5} |", line_idx + 1);
+        eprintln!(" {:5} | {}", line_idx + 1, line_content);
+        eprintln!("       | {:>width$}^", "", width = col_idx);
+        eprintln!("       |");
     }
 
     let mut cursor = node.walk();

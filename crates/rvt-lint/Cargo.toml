@@ -9,6 +9,8 @@ clap.workspace = true
 tree-sitter.workspace = true
 tree-sitter-rvt = { path = "../tree-sitter-rvt" }
 anyhow.workspace = true
+glob.workspace = true
+colored.workspace = true
 
 [lints]
 workspace = true
