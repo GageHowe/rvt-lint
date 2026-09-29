@@ -34,37 +34,39 @@ fn main() -> anyhow::Result<()> {
     parser.set_language(&language).context("Error loading RVT grammar")?;
 
     let mut results = Vec::new();
+    let mut exit_code = 0;
 
     for pattern in &args.files {
         if pattern.contains('*') || pattern.contains('?') {
             for entry in glob(pattern).context("Failed to read glob pattern")? {
                 let path = entry?;
                 if path.is_file() {
-                    results.push(LintResult {
-                        passed: process_file(&mut parser, &path, &args).is_ok_and(|p| p),
-                        path,
-                    });
+                    let passed = process_file(&mut parser, &path, &args).is_ok_and(|p| p);
+                    if !passed {
+                        exit_code = 1;
+                    }
+                    results.push((path, passed));
                 }
             }
         } else {
             let path = PathBuf::from(pattern);
-            results.push(LintResult {
-                passed: process_file(&mut parser, &path, &args).is_ok_and(|p| p),
-                path,
-            });
+            let passed = process_file(&mut parser, &path, &args).is_ok_and(|p| p);
+            if !passed {
+                exit_code = 1;
+            }
+            results.push((path, passed));
         }
     }
 
-    println!("\nSummary:");
-    for result in results {
-        if result.passed {
-            println!("  {} {}", result.path.display(), "PASSED".green());
+    for (path, passed) in results {
+        if passed {
+            println!("{} {}", path.display(), "PASSED".green());
         } else {
-            println!("  {} {}", result.path.display(), "FAILED".red());
+            println!("{} {}", path.display(), "FAILED".red());
         }
     }
 
-    Ok(())
+    std::process::exit(exit_code);
 }
 
 fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Result<bool> {
