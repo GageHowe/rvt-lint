@@ -21,18 +21,6 @@ struct Args {
     fix: bool,
 }
 
-struct LintResult {
-    path: PathBuf,
-    passed: bool,
-}
-
-fn main() -> anyhow::Result<()> {
-    let args = Args::parse();
-
-    let mut parser = TSParser::new();
-    let language = tree_sitter_rvt::language();
-    parser.set_language(&language).context("Error loading RVT grammar")?;
-
     let mut results = Vec::new();
     let mut exit_code = 0;
 
