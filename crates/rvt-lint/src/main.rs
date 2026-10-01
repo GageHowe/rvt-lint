@@ -2,8 +2,9 @@ use anyhow::Context;
 use clap::Parser;
 use colored::*;
 use glob::glob;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use tree_sitter::{Parser as TSParser, Query, QueryCursor, StreamingIterator};
+use tree_sitter::{Node, Parser as TSParser, Query, QueryCursor, StreamingIterator};
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -20,6 +21,13 @@ struct Args {
     #[arg(long)]
     fix: bool,
 }
+
+fn main() -> anyhow::Result<()> {
+    let args = Args::parse();
+
+    let mut parser = TSParser::new();
+    let language = tree_sitter_rvt::language();
+    parser.set_language(&language).context("Error loading RVT grammar")?;
 
     let mut results = Vec::new();
     let mut exit_code = 0;
@@ -70,62 +78,43 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
         println!("{}", tree.root_node().to_sexp());
     }
 
-    let mut lint_errors = Vec::new();
+    let mut diagnostics = Vec::new();
 
     // 1. Syntax Check
-    let has_syntax_errors = if tree.root_node().has_error() {
-        report_syntax_errors(tree.root_node(), &display_name, &source_code);
-        true
-    } else {
-        false
-    };
-
-    // 2. Logic Checks
-    check_duplicate_on_death(&tree, &source_code, &display_name, &mut lint_errors);
-    check_duplicate_on_init(&tree, &source_code, &display_name, &mut lint_errors);
-
-    let has_lint_errors = !lint_errors.is_empty();
-
-    if args.fix && has_lint_errors {
-        let mut fixed_source = source_code.clone();
-        let mut offset: i64 = 0;
-
-        lint_errors.sort_by_key(|e| e.range.start_byte);
-
-        for error in &lint_errors {
-            if let Some(fix) = &error.fix {
-                let start = (error.range.start_byte as i64 + offset) as usize;
-                let end = (error.range.end_byte as i64 + offset) as usize;
-                
-                fixed_source.replace_range(start..end, &fix.replacement);
-                offset += fix.replacement.len() as i64 - (end - start) as i64;
-                println!("FIXED: {} at line {}", error.message, error.range.start_point.row + 1);
-            }
-        }
-
-        if source_code != fixed_source {
-            std::fs::write(path, fixed_source)?;
-            println!("Successfully wrote fixes to {}", path.display());
-        }
-    } else {
-        for error in &lint_errors {
-            eprintln!(
-                "{} [{}:{}:{}]: {}",
-                "LINT ERROR".bold().red(),
-                display_name,
-                error.range.start_point.row + 1,
-                error.range.start_point.column + 1,
-                error.message
-            );
-        }
+    if tree.root_node().has_error() {
+        collect_syntax_errors(tree.root_node(), &mut diagnostics);
     }
 
-    Ok(!has_syntax_errors && !has_lint_errors)
+    // 2. Behavior/Logic Checks
+    check_event_blocks(&tree, &source_code, &mut diagnostics);
+    check_raw_indices(&tree, &source_code, &mut diagnostics);
+
+    let has_errors = diagnostics.iter().any(|d| d.level == DiagnosticLevel::Error);
+
+    // Report diagnostics
+    for diag in &diagnostics {
+        diag.report(&display_name, &source_code);
+    }
+
+    if args.fix && !diagnostics.is_empty() {
+        // Fixes will be implemented here
+    }
+
+    Ok(!has_errors)
 }
 
-struct LintError {
+#[derive(Debug, PartialEq, Eq)]
+enum DiagnosticLevel {
+    Error,
+    Warning,
+}
+
+struct Diagnostic {
+    level: DiagnosticLevel,
     message: String,
     range: tree_sitter::Range,
+    code: Option<&'static str>,
+    url: Option<&'static str>,
     fix: Option<LintFix>,
 }
 
@@ -133,99 +122,139 @@ struct LintFix {
     replacement: String,
 }
 
-fn check_duplicate_on_death(tree: &tree_sitter::Tree, source: &str, _display_name: &str, errors: &mut Vec<LintError>) {
-    let language = tree_sitter_rvt::language();
-    let query_str = "(on_statement) @on_death"; 
-    let query = Query::new(&language, query_str).expect("Valid query");
-    let mut cursor = QueryCursor::new();
-    let mut matches = cursor.matches(&query, tree.root_node(), source.as_bytes());
+impl Diagnostic {
+    fn report(&self, display_name: &str, source: &str) {
+        let label = match self.level {
+            DiagnosticLevel::Error => "error".bold().red(),
+            DiagnosticLevel::Warning => "warning".bold().yellow(),
+        };
 
-    let mut death_blocks = Vec::new();
+        let code_str = self.code.map(|c| format!("[{}]", c)).unwrap_or_default();
+        
+        eprintln!(
+            "{}: {} {}",
+            label,
+            self.message.bold(),
+            code_str.cyan()
+        );
 
-    while let Some(m) = matches.next() {
-        for capture in m.captures {
-            let text = capture.node.utf8_text(source.as_bytes()).unwrap_or("");
-            if text.starts_with("on death") {
-                death_blocks.push(capture.node);
-            }
-        }
-    }
+        eprintln!(
+            "  {} {}:{}:{}",
+            "-->".blue(),
+            display_name,
+            self.range.start_point.row + 1,
+            self.range.start_point.column + 1
+        );
 
-    if death_blocks.len() > 1 {
-        for node in death_blocks.iter().skip(1) {
-            errors.push(LintError {
-                message: "Duplicate 'on death' block found. Only one 'on death' block is allowed.".to_string(),
-                range: node.range(),
-                fix: None, 
-            });
-        }
-    }
-}
-
-fn check_duplicate_on_init(tree: &tree_sitter::Tree, source: &str, _display_name: &str, errors: &mut Vec<LintError>) {
-    let language = tree_sitter_rvt::language();
-    let query_str = "(on_statement) @on_init"; 
-    let query = Query::new(&language, query_str).expect("Valid query");
-    let mut cursor = QueryCursor::new();
-    let mut matches = cursor.matches(&query, tree.root_node(), source.as_bytes());
-
-    let mut init_blocks = Vec::new();
-
-    while let Some(m) = matches.next() {
-        for capture in m.captures {
-            let text = capture.node.utf8_text(source.as_bytes()).unwrap_or("");
-            if text.starts_with("on init") {
-                init_blocks.push(capture.node);
-            }
-        }
-    }
-
-    if init_blocks.len() > 1 {
-        for node in init_blocks.iter().skip(1) {
-            errors.push(LintError {
-                message: "Duplicate 'on init' block found. Only one 'on init' block is allowed.".to_string(),
-                range: node.range(),
-                fix: None, 
-            });
-        }
-    }
-}
-
-fn report_syntax_errors(node: tree_sitter::Node, display_name: &str, source: &str) {
-    if node.is_error() || node.is_missing() {
-        let range = node.range();
-        let line_idx = range.start_point.row;
-        let col_idx = range.start_point.column;
+        // Show code snippet
+        let line_idx = self.range.start_point.row;
         let lines: Vec<&str> = source.lines().collect();
-        let line_content = lines.get(line_idx).unwrap_or(&"");
+        if let Some(line) = lines.get(line_idx) {
+            eprintln!("   {} |", " ".repeat((line_idx + 1).to_string().len()).blue());
+            eprintln!(" {} | {}", (line_idx + 1).to_string().blue(), line);
+            let col = self.range.start_point.column;
+            let end_col = if self.range.end_point.row == line_idx {
+                self.range.end_point.column
+            } else {
+                line.len()
+            };
+            let width = if end_col > col { end_col - col } else { 1 };
+            eprintln!("   {} | {:>col$}{:^>width$}", " ".repeat((line_idx + 1).to_string().len()).blue(), "", "^".red(), col = col, width = width);
+        }
 
+        if let Some(url) = self.url {
+            eprintln!("   {}   {} for more information, see {}", "=".blue(), ">".blue(), url.underline());
+        }
+        eprintln!();
+    }
+}
+
+fn collect_syntax_errors(node: Node, diagnostics: &mut Vec<Diagnostic>) {
+    if node.is_error() || node.is_missing() {
         let msg = if node.is_missing() {
             format!("Missing expected '{}'", node.kind())
         } else {
-            "Unexpected token(s)".to_string()
+            "Unexpected syntax".to_string()
         };
 
-        eprintln!(
-            "{} [{}:{}:{}]: {}",
-            "SYNTAX ERROR".bold().red(),
-            display_name,
-            line_idx + 1,
-            col_idx + 1,
-            msg
-        );
-        eprintln!(" {:5} |", line_idx + 1);
-        eprintln!(" {:5} | {}", line_idx + 1, line_content);
-        eprintln!("       | {:>width$}^", "", width = col_idx);
-        eprintln!("       |");
+        diagnostics.push(Diagnostic {
+            level: DiagnosticLevel::Error,
+            message: msg,
+            range: node.range(),
+            code: Some("E001"),
+            url: Some("https://davidjcobb.github.io/ReachVariantEditor/script/syntax.html"),
+            fix: None,
+        });
     }
 
     let mut cursor = node.walk();
     if cursor.goto_first_child() {
         loop {
-            report_syntax_errors(cursor.node(), display_name, source);
+            collect_syntax_errors(cursor.node(), diagnostics);
             if !cursor.goto_next_sibling() {
                 break;
             }
+        }
+    }
+}
+
+fn check_event_blocks(tree: &tree_sitter::Tree, source: &str, diagnostics: &mut Vec<Diagnostic>) {
+    let language = tree_sitter_rvt::language();
+    let query_str = "(on_statement) @on"; 
+    let query = Query::new(&language, query_str).expect("Valid query");
+    let mut cursor = QueryCursor::new();
+    let mut matches = cursor.matches(&query, tree.root_node(), source.as_bytes());
+
+    let mut seen_events = HashSet::new();
+
+    while let Some(m) = matches.next() {
+        for capture in m.captures {
+            let node = capture.node;
+            // The grammar uses field "event" for the event name
+            if let Some(event_node) = node.child_by_field_name("event") {
+                let event_name = event_node.utf8_text(source.as_bytes()).unwrap_or("");
+                if !seen_events.insert(event_name.to_string()) {
+                    diagnostics.push(Diagnostic {
+                        level: DiagnosticLevel::Error,
+                        message: format!("Duplicate '{}' block found. Only one '{}' block is allowed.", event_name, event_name),
+                        range: node.range(),
+                        code: Some("E002"),
+                        url: Some("https://davidjcobb.github.io/ReachVariantEditor/script/events/index.html"),
+                        fix: None,
+                    });
+                }
+            }
+        }
+    }
+}
+
+fn check_raw_indices(tree: &tree_sitter::Tree, source: &str, diagnostics: &mut Vec<Diagnostic>) {
+    let language = tree_sitter_rvt::language();
+    // Match member_expression or subscript_expression that looks like global.number[0]
+    let query_str = "(subscript_expression 
+        object: (member_expression 
+            object: (identifier) @obj 
+            property: (identifier) @prop)
+        index: (number) @idx) @full";
+        
+    let query = Query::new(&language, query_str).expect("Valid query");
+    let mut cursor = QueryCursor::new();
+    let mut matches = cursor.matches(&query, tree.root_node(), source.as_bytes());
+
+    while let Some(m) = matches.next() {
+        let full_node = m.captures[0].node;
+        let obj_text = m.captures[1].node.utf8_text(source.as_bytes()).unwrap_or("");
+        
+        // Only warn for common script variables that should be aliased
+        if matches!(obj_text, "global" | "player" | "object" | "team") {
+            diagnostics.push(Diagnostic {
+                level: DiagnosticLevel::Warning,
+                message: format!("Directly accessing index of '{}' is discouraged. Use an 'alias' for clarity.", obj_text),
+                range: full_node.range(),
+                code: Some("W001"),
+                url: Some("https://davidjcobb.github.io/ReachVariantEditor/script/aliases.html"),
+                fix: None,
+            });
         }
     }
 }
