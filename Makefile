@@ -1,4 +1,4 @@
-.PHONY: all build install clean test grammar
+.PHONY: all build install clean test grammar regression
 
 PREFIX ?= /usr/local
 BIN_DIR = $(PREFIX)/bin
@@ -10,6 +10,9 @@ grammar:
 
 build:
 	cargo build --release
+
+regression: build
+	cargo run --example regression
 
 install: build
 	install -d $(BIN_DIR)
