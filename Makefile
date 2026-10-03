@@ -12,7 +12,7 @@ build:
 	cargo build --release
 
 regression: build
-	cargo run --example regression
+	./scripts/regression.sh
 
 install: build
 	install -d $(BIN_DIR)
