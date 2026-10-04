@@ -146,24 +146,49 @@ impl Diagnostic {
             self.range.start_point.column + 1
         );
 
-        // Show code snippet
-        let line_idx = self.range.start_point.row;
         let lines: Vec<&str> = source.lines().collect();
-        if let Some(line) = lines.get(line_idx) {
-            eprintln!("   {} |", " ".repeat((line_idx + 1).to_string().len()).blue());
-            eprintln!(" {} | {}", (line_idx + 1).to_string().blue(), line);
-            let col = self.range.start_point.column;
-            let end_col = if self.range.end_point.row == line_idx {
-                self.range.end_point.column
-            } else {
-                line.len()
-            };
-            let width = if end_col > col { end_col - col } else { 1 };
-            eprintln!("   {} | {:>col$}{:^>width$}", " ".repeat((line_idx + 1).to_string().len()).blue(), "", "^".red(), col = col, width = width);
+        let start_row = self.range.start_point.row;
+        let end_row = self.range.end_point.row;
+
+        // Show a bit of context (1 line before)
+        if start_row > 0 {
+            if let Some(line) = lines.get(start_row - 1) {
+                eprintln!(" {:>3} | {}", start_row.to_string().blue(), line);
+            }
+        }
+
+        // Show the primary error line(s)
+        for row in start_row..=end_row {
+            if let Some(line) = lines.get(row) {
+                eprintln!(" {:>3} | {}", (row + 1).to_string().blue(), line);
+                
+                let col_start = if row == start_row { self.range.start_point.column } else { 0 };
+                let col_end = if row == end_row { self.range.end_point.column } else { line.len() };
+                
+                let width = if col_end > col_start { col_end - col_start } else { 1 };
+                let color_func = match self.level {
+                    DiagnosticLevel::Error => Color::Red,
+                    DiagnosticLevel::Warning => Color::Yellow,
+                };
+                
+                eprintln!(
+                    "     | {:>padding$}{}",
+                    "",
+                    "^".repeat(width).color(color_func),
+                    padding = col_start
+                );
+            }
+        }
+
+        // Show a bit of context (1 line after)
+        if end_row + 1 < lines.len() {
+            if let Some(line) = lines.get(end_row + 1) {
+                eprintln!(" {:>3} | {}", (end_row + 2).to_string().blue(), line);
+            }
         }
 
         if let Some(url) = self.url {
-            eprintln!("   {}   {} for more information, see {}", "=".blue(), ">".blue(), url.underline());
+            eprintln!("   {}   {} help: for more information, see {}", "=".blue(), ">".blue(), url.underline());
         }
         eprintln!();
     }
@@ -172,9 +197,30 @@ impl Diagnostic {
 fn collect_syntax_errors(node: Node, diagnostics: &mut Vec<Diagnostic>) {
     if node.is_error() || node.is_missing() {
         let msg = if node.is_missing() {
-            format!("Missing expected '{}'", node.kind())
+            match node.kind() {
+                "identifier" => "Expected a name (identifier) here.".to_string(),
+                "end" => "Expected 'end' to close this block.".to_string(),
+                "do" => "Expected 'do' keyword.".to_string(),
+                "then" => "Expected 'then' keyword.".to_string(),
+                _ => format!("Missing expected element: '{}'", node.kind()),
+            }
         } else {
-            "Unexpected syntax".to_string()
+            // Logic for "Unexpected token" - check if it looks like a common mistake
+            let mut message = "Unexpected syntax here.".to_string();
+            
+            // Heuristic: Check for hyphens in identifiers which is a common mistake
+            let mut cursor = node.walk();
+            if cursor.goto_first_child() {
+                loop {
+                    let child = cursor.node();
+                    if child.kind() == "-" {
+                        message = "Unexpected hyphen. Identifiers in RVT use underscore_case, not hyphen-case.".to_string();
+                        break;
+                    }
+                    if !cursor.goto_next_sibling() { break; }
+                }
+            }
+            message
         };
 
         diagnostics.push(Diagnostic {
@@ -219,7 +265,7 @@ fn check_event_blocks(tree: &tree_sitter::Tree, source: &str, diagnostics: &mut 
                         message: format!("Duplicate '{}' block found. Only one '{}' block is allowed.", event_name, event_name),
                         range: node.range(),
                         code: Some("E002"),
-                        url: Some("https://davidjcobb.github.io/ReachVariantEditor/script/events/index.html"),
+                        url: Some("https://davidjcobb.github.io/ReachVariantEditor/script/events.html"),
                         fix: None,
                     });
                 }
@@ -252,7 +298,7 @@ fn check_raw_indices(tree: &tree_sitter::Tree, source: &str, diagnostics: &mut V
                 message: format!("Directly accessing index of '{}' is discouraged. Use an 'alias' for clarity.", obj_text),
                 range: full_node.range(),
                 code: Some("W001"),
-                url: Some("https://davidjcobb.github.io/ReachVariantEditor/script/aliases.html"),
+                url: Some("https://davidjcobb.github.io/ReachVariantEditor/script/alias.html"),
                 fix: None,
             });
         }
