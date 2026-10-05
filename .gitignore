@@ -1,2 +1,13 @@
 /target
 Cargo.lock
+.DS_Store
+node_modules/
+dist/
+build/
+*.log
+.env
+.idea/
+.vscode/
+/crates/tree-sitter-rvt/node_modules/
+test-scripts/awesome/
+vendor/

@@ -46,11 +46,28 @@ fn main() -> anyhow::Result<()> {
             }
         } else {
             let path = PathBuf::from(pattern);
-            let passed = process_file(&mut parser, &path, &args).is_ok_and(|p| p);
-            if !passed {
-                exit_code = 1;
+            if path.is_dir() {
+                // Option A: Recursive walk. Let's do a simple non-recursive walk for now
+                // or just skip it to avoid the "FAILED" confusion.
+                // Best for CLI UX: If they passed a dir, they probably want the files inside.
+                for entry in std::fs::read_dir(&path)? {
+                    let entry = entry?;
+                    let p = entry.path();
+                    if p.is_file() && p.extension().is_some_and(|ext| ext == "rvt") {
+                        let passed = process_file(&mut parser, &p, &args).is_ok_and(|p| p);
+                        if !passed {
+                            exit_code = 1;
+                        }
+                        results.push((p, passed));
+                    }
+                }
+            } else {
+                let passed = process_file(&mut parser, &path, &args).is_ok_and(|p| p);
+                if !passed {
+                    exit_code = 1;
+                }
+                results.push((path, passed));
             }
-            results.push((path, passed));
         }
     }
 
