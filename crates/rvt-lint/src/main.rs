@@ -6,6 +6,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use tree_sitter::{Node, Parser as TSParser, Query, QueryCursor, StreamingIterator};
 
+mod rules;
+
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct Args {
@@ -17,7 +19,7 @@ struct Args {
     #[arg(long)]
     show_ast: bool,
 
-    /// Automatically fix some issues
+    /// Automatically fix some issues and format code
     #[arg(long)]
     fix: bool,
 }
@@ -47,9 +49,6 @@ fn main() -> anyhow::Result<()> {
         } else {
             let path = PathBuf::from(pattern);
             if path.is_dir() {
-                // Option A: Recursive walk. Let's do a simple non-recursive walk for now
-                // or just skip it to avoid the "FAILED" confusion.
-                // Best for CLI UX: If they passed a dir, they probably want the files inside.
                 for entry in std::fs::read_dir(&path)? {
                     let entry = entry?;
                     let p = entry.path();
@@ -113,8 +112,14 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
         diag.report(&display_name, &source_code);
     }
 
-    if args.fix && !diagnostics.is_empty() {
-        // Fixes will be implemented here
+    if args.fix {
+        let formatter = rules::fmt::Formatter::new();
+        let formatted = formatter.format(tree.root_node(), &source_code);
+        
+        if formatted != source_code {
+            std::fs::write(path, formatted)?;
+            println!("{} {}", "FIXED:".bold().green(), display_name);
+        }
     }
 
     Ok(!has_errors)
@@ -132,11 +137,11 @@ struct Diagnostic {
     range: tree_sitter::Range,
     code: Option<&'static str>,
     url: Option<&'static str>,
-    fix: Option<LintFix>,
+    _fix: Option<LintFix>,
 }
 
 struct LintFix {
-    replacement: String,
+    _replacement: String,
 }
 
 impl Diagnostic {
@@ -167,14 +172,12 @@ impl Diagnostic {
         let start_row = self.range.start_point.row;
         let end_row = self.range.end_point.row;
 
-        // Show a bit of context (1 line before)
         if start_row > 0 {
             if let Some(line) = lines.get(start_row - 1) {
                 eprintln!(" {:>3} | {}", start_row.to_string().blue(), line);
             }
         }
 
-        // Show the primary error line(s)
         for row in start_row..=end_row {
             if let Some(line) = lines.get(row) {
                 eprintln!(" {:>3} | {}", (row + 1).to_string().blue(), line);
@@ -197,7 +200,6 @@ impl Diagnostic {
             }
         }
 
-        // Show a bit of context (1 line after)
         if end_row + 1 < lines.len() {
             if let Some(line) = lines.get(end_row + 1) {
                 eprintln!(" {:>3} | {}", (end_row + 2).to_string().blue(), line);
@@ -222,10 +224,8 @@ fn collect_syntax_errors(node: Node, diagnostics: &mut Vec<Diagnostic>) {
                 _ => format!("Missing expected element: '{}'", node.kind()),
             }
         } else {
-            // Logic for "Unexpected token" - check if it looks like a common mistake
             let mut message = "Unexpected syntax here.".to_string();
             
-            // Heuristic: Check for hyphens in identifiers which is a common mistake
             let mut cursor = node.walk();
             if cursor.goto_first_child() {
                 loop {
@@ -246,7 +246,7 @@ fn collect_syntax_errors(node: Node, diagnostics: &mut Vec<Diagnostic>) {
             range: node.range(),
             code: Some("E001"),
             url: Some("https://davidjcobb.github.io/ReachVariantEditor/script/syntax.html"),
-            fix: None,
+            _fix: None,
         });
     }
 
@@ -273,7 +273,6 @@ fn check_event_blocks(tree: &tree_sitter::Tree, source: &str, diagnostics: &mut 
     while let Some(m) = matches.next() {
         for capture in m.captures {
             let node = capture.node;
-            // The grammar uses field "event" for the event name
             if let Some(event_node) = node.child_by_field_name("event") {
                 let event_name = event_node.utf8_text(source.as_bytes()).unwrap_or("");
                 if !seen_events.insert(event_name.to_string()) {
@@ -283,7 +282,7 @@ fn check_event_blocks(tree: &tree_sitter::Tree, source: &str, diagnostics: &mut 
                         range: node.range(),
                         code: Some("E002"),
                         url: Some("https://davidjcobb.github.io/ReachVariantEditor/script/events.html"),
-                        fix: None,
+                        _fix: None,
                     });
                 }
             }
@@ -293,7 +292,6 @@ fn check_event_blocks(tree: &tree_sitter::Tree, source: &str, diagnostics: &mut 
 
 fn check_raw_indices(tree: &tree_sitter::Tree, source: &str, diagnostics: &mut Vec<Diagnostic>) {
     let language = tree_sitter_rvt::language();
-    // Match member_expression or subscript_expression that looks like global.number[0]
     let query_str = "(subscript_expression 
         object: (member_expression 
             object: (identifier) @obj 
@@ -308,7 +306,6 @@ fn check_raw_indices(tree: &tree_sitter::Tree, source: &str, diagnostics: &mut V
         let full_node = m.captures[0].node;
         let obj_text = m.captures[1].node.utf8_text(source.as_bytes()).unwrap_or("");
         
-        // Only warn for common script variables that should be aliased
         if matches!(obj_text, "global" | "player" | "object" | "team") {
             diagnostics.push(Diagnostic {
                 level: DiagnosticLevel::Warning,
@@ -316,7 +313,7 @@ fn check_raw_indices(tree: &tree_sitter::Tree, source: &str, diagnostics: &mut V
                 range: full_node.range(),
                 code: Some("W001"),
                 url: Some("https://davidjcobb.github.io/ReachVariantEditor/script/alias.html"),
-                fix: None,
+                _fix: None,
             });
         }
     }
