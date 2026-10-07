@@ -104,6 +104,20 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
     // 2. Behavior/Logic Checks
     check_event_blocks(&tree, &source_code, &mut diagnostics);
     check_raw_indices(&tree, &source_code, &mut diagnostics);
+    
+    // 3. Type Checking
+    let mut type_checker = rules::type_check::TypeChecker::new();
+    let type_errors = type_checker.check(tree.root_node(), &source_code);
+    for err in type_errors {
+        diagnostics.push(Diagnostic {
+            level: DiagnosticLevel::Error,
+            message: err,
+            range: tree.root_node().range(),
+            code: Some("E003"),
+            url: None,
+            _fix: None,
+        });
+    }
 
     let has_errors = diagnostics.iter().any(|d| d.level == DiagnosticLevel::Error);
 
