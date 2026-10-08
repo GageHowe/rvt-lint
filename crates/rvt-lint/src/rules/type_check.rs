@@ -21,16 +21,25 @@ impl TypeChecker {
 
     fn collect_declarations(&mut self, root: Node, source: &str) {
         let language = tree_sitter_rvt::language();
-        let query_str = "(declaration_statement name: (declaration_target) @name)";
+        // Updated query to capture type context more effectively
+        let query_str = "(declaration_statement name: (_) @name)";
         let query = Query::new(&language, query_str).expect("Valid query");
         let mut cursor = QueryCursor::new();
         let mut matches = cursor.matches(&query, root, source.as_bytes());
 
         while let Some(m) = matches.next() {
-            let name_node = m.captures[0].node;
-            let name = name_node.utf8_text(source.as_bytes()).unwrap_or("").to_string();
-            // Simplify: infer type based on declaration scope/member
-            self.declarations.insert(name, "unknown".to_string());
+            let node = m.captures[0].node;
+            let text = node.utf8_text(source.as_bytes()).unwrap_or("");
+            
+            // Heuristic for type inference: if it contains .number, .timer, etc.
+            let inferred_type = if text.contains(".number") { "number" }
+                                else if text.contains(".team") { "team" }
+                                else if text.contains(".player") { "player" }
+                                else if text.contains(".object") { "object" }
+                                else if text.contains(".timer") { "timer" }
+                                else { "unknown" };
+            
+            self.declarations.insert(text.to_string(), inferred_type.to_string());
         }
     }
 
