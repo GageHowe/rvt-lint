@@ -57,7 +57,35 @@ impl TypeChecker {
                     errors.push(format!("Type mismatch: cannot compare/assign {} and {}", left_type, right_type));
                 }
             }
+            if child.kind() == "call_expression" {
+                let func_node = child.child_by_field_name("function").unwrap();
+                let func_name = func_node.utf8_text(source.as_bytes()).unwrap_or("");
+                let expected_args = Self::get_function_signature(func_name);
+                
+                let mut arg_idx = 0;
+                let mut arg_cursor = child.walk();
+                for arg in child.children(&mut arg_cursor) {
+                    if arg.kind() == "(" || arg.kind() == ")" || arg.kind() == "," { continue; }
+                    
+                    if arg_idx < expected_args.len() {
+                        let arg_type = self.infer_type(arg, source);
+                        if arg_type != "unknown" && arg_type != expected_args[arg_idx] {
+                            errors.push(format!("Type mismatch in {}: expected {}, found {}", func_name, expected_args[arg_idx], arg_type));
+                        }
+                    }
+                    arg_idx += 1;
+                }
+            }
             self.validate_expressions(child, source, errors);
+        }
+    }
+
+    fn get_function_signature(func_name: &str) -> Vec<&str> {
+        match func_name {
+            "set_score" => vec!["team", "number"],
+            "place_at_me" => vec!["object", "string", "number", "number", "number", "number", "string"],
+            "set_visibility" => vec!["player", "boolean"],
+            _ => vec![],
         }
     }
 
@@ -69,6 +97,10 @@ impl TypeChecker {
             "identifier" => {
                 let name = node.utf8_text(source.as_bytes()).unwrap_or("");
                 self.declarations.get(name).cloned().unwrap_or_else(|| "unknown".to_string())
+            }
+            "call_expression" => {
+                // Return type of functions (simplification: assume 'void' or 'number' based on name)
+                "number".to_string()
             }
             _ => "unknown".to_string(),
         }
