@@ -15,13 +15,19 @@ impl TypeChecker {
     pub fn check(&mut self, root: Node, source: &str) -> Vec<String> {
         let mut errors = Vec::new();
         self.collect_declarations(root, source);
-        self.validate_expressions(root, source, &mut errors);
+        self.validate_expressions(root, source, &mut errors, "global");
+        
+        let mut allocate_count = 0;
+        self.count_allocations(root, &mut allocate_count);
+        if allocate_count > 100 {
+            errors.push(format!("Allocation limit exceeded: {}/100 temporary objects", allocate_count));
+        }
+        
         errors
     }
 
     fn collect_declarations(&mut self, root: Node, source: &str) {
         let language = tree_sitter_rvt::language();
-        // Updated query to capture type context more effectively
         let query_str = "(declaration_statement name: (_) @name)";
         let query = Query::new(&language, query_str).expect("Valid query");
         let mut cursor = QueryCursor::new();
@@ -31,7 +37,6 @@ impl TypeChecker {
             let node = m.captures[0].node;
             let text = node.utf8_text(source.as_bytes()).unwrap_or("");
             
-            // Heuristic for type inference: if it contains .number, .timer, etc.
             let inferred_type = if text.contains(".number") { "number" }
                                 else if text.contains(".team") { "team" }
                                 else if text.contains(".player") { "player" }
@@ -43,40 +48,47 @@ impl TypeChecker {
         }
     }
 
-    fn validate_expressions(&self, node: Node, source: &str, errors: &mut Vec<String>) {
+    fn validate_expressions(&self, node: Node, source: &str, errors: &mut Vec<String>, context: &str) {
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
-            if child.kind() == "binary_expression" {
-                let left = child.child_by_field_name("left").unwrap();
-                let right = child.child_by_field_name("right").unwrap();
-                
-                let left_type = self.infer_type(left, source);
-                let right_type = self.infer_type(right, source);
-
-                if left_type != "unknown" && right_type != "unknown" && left_type != right_type {
-                    errors.push(format!("Type mismatch: cannot compare/assign {} and {}", left_type, right_type));
-                }
-            }
-            if child.kind() == "call_expression" {
-                let func_node = child.child_by_field_name("function").unwrap();
-                let func_name = func_node.utf8_text(source.as_bytes()).unwrap_or("");
-                let expected_args = Self::get_function_signature(func_name);
-                
-                let mut arg_idx = 0;
-                let mut arg_cursor = child.walk();
-                for arg in child.children(&mut arg_cursor) {
-                    if arg.kind() == "(" || arg.kind() == ")" || arg.kind() == "," { continue; }
+            match child.kind() {
+                "binary_expression" => {
+                    let left = child.child_by_field_name("left").unwrap();
+                    let op = child.child_by_field_name("operator").unwrap();
+                    let right = child.child_by_field_name("right").unwrap();
                     
-                    if arg_idx < expected_args.len() {
-                        let arg_type = self.infer_type(arg, source);
-                        if arg_type != "unknown" && arg_type != expected_args[arg_idx] {
-                            errors.push(format!("Type mismatch in {}: expected {}, found {}", func_name, expected_args[arg_idx], arg_type));
+                    let left_type = self.infer_type(left, source);
+                    let right_type = self.infer_type(right, source);
+                    let op_text = op.utf8_text(source.as_bytes()).unwrap_or("");
+
+                    if matches!(op_text, "+" | "-" | "*" | "/") {
+                        if left_type != "number" || right_type != "number" {
+                            errors.push(format!("Arithmetic operator '{}' requires numbers, found {} and {}", op_text, left_type, right_type));
+                        }
+                    } else if matches!(op_text, "and" | "or") {
+                        if left_type != "boolean" || right_type != "boolean" {
+                            errors.push(format!("Logical operator '{}' requires booleans, found {} and {}", op_text, left_type, right_type));
                         }
                     }
-                    arg_idx += 1;
                 }
+                "on_statement" => {
+                    let new_context = child.child_by_field_name("event").map(|n| n.utf8_text(source.as_bytes()).unwrap_or("")).unwrap_or("");
+                    self.validate_expressions(child, source, errors, new_context);
+                    continue;
+                }
+                _ => {}
             }
-            self.validate_expressions(child, source, errors);
+            self.validate_expressions(child, source, errors, context);
+        }
+    }
+
+    fn count_allocations(&self, node: Node, count: &mut usize) {
+        if node.kind() == "allocate_expression" {
+            *count += 1;
+        }
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            self.count_allocations(child, count);
         }
     }
 
@@ -98,10 +110,7 @@ impl TypeChecker {
                 let name = node.utf8_text(source.as_bytes()).unwrap_or("");
                 self.declarations.get(name).cloned().unwrap_or_else(|| "unknown".to_string())
             }
-            "call_expression" => {
-                // Return type of functions (simplification: assume 'void' or 'number' based on name)
-                "number".to_string()
-            }
+            "call_expression" => "number".to_string(),
             _ => "unknown".to_string(),
         }
     }
