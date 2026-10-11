@@ -62,12 +62,9 @@ impl TypeChecker {
                     let op_text = op.utf8_text(source.as_bytes()).unwrap_or("");
 
                     if matches!(op_text, "+" | "-" | "*" | "/") {
-                        if left_type != "number" || right_type != "number" {
-                            errors.push(format!("Arithmetic operator '{}' requires numbers, found {} and {}", op_text, left_type, right_type));
-                        }
-                    } else if matches!(op_text, "and" | "or") {
-                        if left_type != "boolean" || right_type != "boolean" {
-                            errors.push(format!("Logical operator '{}' requires booleans, found {} and {}", op_text, left_type, right_type));
+                        if (left_type != "number" && left_type != "unknown" && left_type != "timer") || 
+                           (right_type != "number" && right_type != "unknown" && right_type != "timer") {
+                            errors.push(format!("Arithmetic operator '{}' requires numbers/timers, found {} and {}", op_text, left_type, right_type));
                         }
                     }
                 }
@@ -89,15 +86,6 @@ impl TypeChecker {
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
             self.count_allocations(child, count);
-        }
-    }
-
-    fn get_function_signature(func_name: &str) -> Vec<&str> {
-        match func_name {
-            "set_score" => vec!["team", "number"],
-            "place_at_me" => vec!["object", "string", "number", "number", "number", "number", "string"],
-            "set_visibility" => vec!["player", "boolean"],
-            _ => vec![],
         }
     }
 
