@@ -1,0 +1,3 @@
+-- Fail: Assign number to object
+declare global.number[0] = 1
+declare global.object[0] = global.number[0]

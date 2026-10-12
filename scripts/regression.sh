@@ -18,7 +18,8 @@ run_test_group() {
 
     echo "Testing $description..."
     
-    for file in "$dir"/*.rvt; do
+    shopt -s globstar
+    for file in "$dir"/**/*.rvt; do
         [ -e "$file" ] || continue
         echo -n "  Testing $(basename "$file")... "
         

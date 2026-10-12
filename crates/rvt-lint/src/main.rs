@@ -114,7 +114,7 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
             message: err,
             range: tree.root_node().range(),
             code: Some("E003"),
-            url: None,
+            url: Some("https://davidjcobb.github.io/ReachVariantEditor/script/types.html"),
             _fix: None,
         });
     }

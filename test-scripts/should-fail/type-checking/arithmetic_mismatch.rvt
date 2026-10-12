@@ -1,0 +1,4 @@
+-- Fail: Arithmetic with non-numbers
+declare global.number[0] = 1
+declare global.team[0] = team[1]
+global.number[0] = global.number[0] + global.team[0]
