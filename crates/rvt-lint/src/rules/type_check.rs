@@ -23,7 +23,6 @@ impl TypeChecker {
             errors.push(format!("Allocation limit exceeded: {}/100 temporary objects", allocate_count));
         }
         
-        // Ensure errors are returned
         errors
     }
 
@@ -58,12 +57,13 @@ impl TypeChecker {
                     let op = child.child_by_field_name("operator").unwrap();
                     let right = child.child_by_field_name("right").unwrap();
                     
+                    let left_type = self.infer_type(left, source);
+                    let right_type = self.infer_type(right, source);
                     let op_text = op.utf8_text(source.as_bytes()).unwrap_or("");
 
                     if matches!(op_text, "+" | "-" | "*" | "/") {
                         if (left_type != "number" && left_type != "unknown") || (right_type != "number" && right_type != "unknown") {
-                             // Force an error if it's not a number
-                             errors.push(format!("Arithmetic operator '{}' requires numbers, found {} and {}", op_text, left_type, right_type));
+                            errors.push(format!("Arithmetic operator '{}' requires numbers, found {} and {}", op_text, left_type, right_type));
                         }
                     }
                 }
