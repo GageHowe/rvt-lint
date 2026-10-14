@@ -1,0 +1,3 @@
+-- Fail: set_score requires (team, number)
+declare global.team[0] = team[0]
+set_score(1, global.team[0])

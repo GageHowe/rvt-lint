@@ -1,0 +1,6 @@
+-- Fail: Logical operators require booleans
+declare global.number[0] = 1
+declare global.number[1] = 2
+if global.number[0] and global.number[1] then
+    -- fail
+end
