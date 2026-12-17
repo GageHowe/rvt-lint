@@ -1,0 +1,10 @@
+[package]
+name = "rvt-lint"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+clap.workspace = true
+tree-sitter.workspace = true
+# tree-sitter-rvt = { workspace = true }
