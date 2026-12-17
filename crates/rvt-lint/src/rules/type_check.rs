@@ -83,36 +83,64 @@ impl TypeChecker {
         let language = tree_sitter_rvt::language();
 
         // aliases: alias Name = ...
-        let alias_query = Query::new(&language, "(alias_statement name: (identifier) @name value: (_) @value)")
-            .context("Invalid tree-sitter query for aliases")?;
+        let alias_query = Query::new(
+            &language,
+            "(alias_statement name: (identifier) @name value: (_) @value)",
+        )
+        .context("Invalid tree-sitter query for aliases")?;
         let mut cursor = QueryCursor::new();
         let mut matches = cursor.matches(&alias_query, root, source.as_bytes());
         while let Some(m) = matches.next() {
-            let Some(name_cap) = m.captures.iter().find(|c| c.index == 0) else { continue; };
-            let Some(value_cap) = m.captures.iter().find(|c| c.index == 1) else { continue; };
+            let Some(name_cap) = m.captures.iter().find(|c| c.index == 0) else {
+                continue;
+            };
+            let Some(value_cap) = m.captures.iter().find(|c| c.index == 1) else {
+                continue;
+            };
             let name = node_text(name_cap.node, source);
             let ty = self.infer_type(value_cap.node, source);
-            self.insert_symbol(name, ty, SymbolKind::Alias, name_cap.node.range(), diagnostics);
+            self.insert_symbol(
+                name,
+                ty,
+                SymbolKind::Alias,
+                name_cap.node.range(),
+                diagnostics,
+            );
         }
 
         // declarations: declare global.number[0] ...
-        let decl_query = Query::new(&language, "(declaration_statement name: (declaration_target) @name)")
-            .context("Invalid tree-sitter query for declarations")?;
+        let decl_query = Query::new(
+            &language,
+            "(declaration_statement name: (declaration_target) @name)",
+        )
+        .context("Invalid tree-sitter query for declarations")?;
         let mut cursor = QueryCursor::new();
         let mut matches = cursor.matches(&decl_query, root, source.as_bytes());
         while let Some(m) = matches.next() {
-            let Some(cap) = m.captures.first() else { continue; };
+            let Some(cap) = m.captures.first() else {
+                continue;
+            };
             let name = node_text(cap.node, source);
             let ty = infer_type_from_name(&name).to_owned();
-            self.insert_symbol(name, ty, SymbolKind::Declaration, cap.node.range(), diagnostics);
+            self.insert_symbol(
+                name,
+                ty,
+                SymbolKind::Declaration,
+                cap.node.range(),
+                diagnostics,
+            );
 
             // warn on missing network priority for declare statements
             if let Some(parent) = cap.node.parent() {
-                if parent.kind() == "declaration_statement" && parent.child_by_field_name("value").is_none() {
+                if parent.kind() == "declaration_statement"
+                    && parent.child_by_field_name("value").is_none()
+                {
                     // no-op: declarations without value are common
                 }
                 // network_priority_clause is an optional child; if absent, warn for declarations
-                let has_priority = parent.children(&mut parent.walk()).any(|c| c.kind() == "network_priority_clause");
+                let has_priority = parent
+                    .children(&mut parent.walk())
+                    .any(|c| c.kind() == "network_priority_clause");
                 if !has_priority {
                     diagnostics.push(Diagnostic::warning(
                         "This declaration is missing a network priority. Add one to make sync behavior explicit.",
@@ -130,9 +158,11 @@ impl TypeChecker {
         let mut cursor = QueryCursor::new();
         let mut matches = cursor.matches(&enum_name_query, root, source.as_bytes());
         while let Some(m) = matches.next() {
-            let Some(cap) = m.captures.first() else { continue; };
+            let Some(cap) = m.captures.first() else {
+                continue;
+            };
             let name = node_text(cap.node, source);
-            self.symbols.entry(name).or_insert(SymbolInfo {
+            self.symbols.entry(name).or_insert_with(|| SymbolInfo {
                 ty: "enum".to_owned(),
                 kind: SymbolKind::Declaration,
                 range: cap.node.range(),
@@ -145,9 +175,11 @@ impl TypeChecker {
             let mut cursor = QueryCursor::new();
             let mut matches = cursor.matches(&enum_val_query, root, source.as_bytes());
             while let Some(m) = matches.next() {
-                let Some(cap) = m.captures.first() else { continue; };
+                let Some(cap) = m.captures.first() else {
+                    continue;
+                };
                 let name = node_text(cap.node, source);
-                self.symbols.entry(name).or_insert(SymbolInfo {
+                self.symbols.entry(name).or_insert_with(|| SymbolInfo {
                     ty: "enum_value".to_owned(),
                     kind: SymbolKind::Declaration,
                     range: cap.node.range(),
@@ -162,9 +194,11 @@ impl TypeChecker {
         let mut cursor = QueryCursor::new();
         let mut matches = cursor.matches(&fn_query, root, source.as_bytes());
         while let Some(m) = matches.next() {
-            let Some(cap) = m.captures.first() else { continue; };
+            let Some(cap) = m.captures.first() else {
+                continue;
+            };
             let name = node_text(cap.node, source);
-            self.symbols.entry(name).or_insert(SymbolInfo {
+            self.symbols.entry(name).or_insert_with(|| SymbolInfo {
                 ty: "function".to_owned(),
                 kind: SymbolKind::Declaration,
                 range: cap.node.range(),
@@ -196,7 +230,9 @@ impl TypeChecker {
             // RVT scripts commonly reuse alias names in different blocks/loops.
             // Without full scope resolution, treat as a warning to avoid false positives.
             diagnostics.push(Diagnostic::warning(
-                format!("`{name}` is declared more than once. Use a different name to avoid confusion."),
+                format!(
+                    "`{name}` is declared more than once. Use a different name to avoid confusion."
+                ),
                 range,
                 "W007",
                 "https://davidjcobb.github.io/ReachVariantEditor/script/variables.html",
@@ -225,8 +261,7 @@ impl TypeChecker {
             "on_statement" => {
                 let event = node
                     .child_by_field_name("event")
-                    .map(|n| node_text(n, source))
-                    .unwrap_or_default();
+                    .map_or_default(|n| node_text(n, source));
                 self.event_stack.push(event);
                 let mut cursor = node.walk();
                 for child in node.children(&mut cursor) {
@@ -264,10 +299,18 @@ impl TypeChecker {
         Ok(())
     }
 
-
-    fn validate_declaration_statement(&mut self, node: Node, source: &str, diagnostics: &mut Vec<Diagnostic>) {
-        let Some(name_node) = node.child_by_field_name("name") else { return; };
-        let Some(value_node) = node.child_by_field_name("value") else { return; };
+    fn validate_declaration_statement(
+        &self,
+        node: Node,
+        source: &str,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        let Some(name_node) = node.child_by_field_name("name") else {
+            return;
+        };
+        let Some(value_node) = node.child_by_field_name("value") else {
+            return;
+        };
         let left_ty = infer_type_from_name(&node_text(name_node, source)).to_owned();
         let right_ty = self.infer_type(value_node, source);
         if !types_assignable(&left_ty, &right_ty) {
@@ -280,7 +323,12 @@ impl TypeChecker {
         }
     }
 
-    fn validate_binary_expression(&mut self, node: Node, source: &str, diagnostics: &mut Vec<Diagnostic>) {
+    fn validate_binary_expression(
+        &self,
+        node: Node,
+        source: &str,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
         let (Some(left), Some(op), Some(right)) = (
             node.child_by_field_name("left"),
             node.child_by_field_name("operator"),
@@ -321,9 +369,7 @@ impl TypeChecker {
             "==" | "!=" => {
                 if !types_compatible(&left_ty, &right_ty) {
                     diagnostics.push(Diagnostic::error(
-                        format!(
-                            "Can't compare {left_ty} and {right_ty} with `{op_text}`."
-                        ),
+                        format!("Can't compare {left_ty} and {right_ty} with `{op_text}`."),
                         node.range(),
                         "E005",
                         "https://davidjcobb.github.io/ReachVariantEditor/script/types.html",
@@ -358,8 +404,15 @@ impl TypeChecker {
         }
     }
 
-    fn validate_call_expression(&mut self, node: Node, source: &str, diagnostics: &mut Vec<Diagnostic>) {
-        let Some(func) = node.child_by_field_name("function") else { return; };
+    fn validate_call_expression(
+        &self,
+        node: Node,
+        source: &str,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        let Some(func) = node.child_by_field_name("function") else {
+            return;
+        };
         let func_name = node_text(func, source);
         let args = call_args(node);
 
@@ -376,35 +429,50 @@ impl TypeChecker {
                 }
             }
             "set_score" => {
-                if args.len() != 2 {
-                    diagnostics.push(arg_count_error(&func_name, 2, args.len(), node.range()));
-                } else {
+                if args.len() == 2 {
                     let t0 = self.infer_type(args[0], source);
                     let t1 = self.infer_type(args[1], source);
                     if !matches!(t0.as_str(), "team" | "player" | "unknown") {
-                        diagnostics.push(arg_type_error(&func_name, 0, "team|player", &t0, args[0].range()));
+                        diagnostics.push(arg_type_error(
+                            &func_name,
+                            0,
+                            "team|player",
+                            &t0,
+                            args[0].range(),
+                        ));
                     }
                     if !is_numeric_like(&t1) {
-                        diagnostics.push(arg_type_error(&func_name, 1, "number", &t1, args[1].range()));
+                        diagnostics.push(arg_type_error(
+                            &func_name,
+                            1,
+                            "number",
+                            &t1,
+                            args[1].range(),
+                        ));
                     }
+                } else {
+                    diagnostics.push(arg_count_error(&func_name, 2, args.len(), node.range()));
                 }
             }
-            "send_incident" => {
-                if args.is_empty() {
-                    diagnostics.push(arg_count_error(&func_name, 1, 0, node.range()));
-                }
+            "send_incident" if args.is_empty() => {
+                diagnostics.push(arg_count_error(&func_name, 1, 0, node.range()));
             }
-            "set_round_card_title" | "set_round_card_text" | "set_round_card_icon" => {}
             _ => {}
         }
-
-        // Validate argument expressions too (traverse handled by caller)
-        let _ = args;
     }
 
-    fn validate_member_expression(&mut self, node: Node, source: &str, diagnostics: &mut Vec<Diagnostic>) {
-        let Some(object) = node.child_by_field_name("object") else { return; };
-        let Some(property) = node.child_by_field_name("property") else { return; };
+    fn validate_member_expression(
+        &self,
+        node: Node,
+        source: &str,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        let Some(object) = node.child_by_field_name("object") else {
+            return;
+        };
+        let Some(property) = node.child_by_field_name("property") else {
+            return;
+        };
         let obj_ty = self.infer_type(object, source);
         let prop = node_text(property, source);
 
@@ -428,29 +496,32 @@ impl TypeChecker {
         }
     }
 
-    fn mark_identifier_used(&mut self, node: Node, source: &str, diagnostics: &mut Vec<Diagnostic>) {
+    fn mark_identifier_used(
+        &mut self,
+        node: Node,
+        source: &str,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
         // Only count identifier uses (not definition sites in alias/declaration name fields).
         if let Some(parent) = node.parent() {
             match parent.kind() {
-                "alias_statement" => {
-                    if parent.child_by_field_name("name").is_some_and(|n| n.id() == node.id()) {
+                "alias_statement" | "function_definition" => {
+                    if parent
+                        .child_by_field_name("name")
+                        .is_some_and(|n| n.id() == node.id())
+                    {
                         return;
                     }
                 }
-                "declaration_target" => {
-                    return;
-                }
-                "function_definition" => {
-                    if parent.child_by_field_name("name").is_some_and(|n| n.id() == node.id()) {
-                        return;
-                    }
-                }
-                "enum_definition" | "enum_value" => {
+                "declaration_target" | "enum_definition" | "enum_value" => {
                     return;
                 }
                 "member_expression" => {
                     // property side is not a variable reference
-                    if parent.child_by_field_name("property").is_some_and(|n| n.id() == node.id()) {
+                    if parent
+                        .child_by_field_name("property")
+                        .is_some_and(|n| n.id() == node.id())
+                    {
                         // Event-context validation for common pseudo-properties/keywords if represented as identifiers.
                         // (Most are parsed as keywords/nodes; this is a safe no-op.)
                         return;
@@ -515,8 +586,12 @@ impl TypeChecker {
                     return sym.ty.clone();
                 }
                 // property-based fallback
-                if let Some(prop) = node.child_by_field_name("property").map(|n| node_text(n, source)) {
-                    return infer_member_property_type(&prop).unwrap_or_else(|| "unknown".to_owned());
+                if let Some(prop) = node
+                    .child_by_field_name("property")
+                    .map(|n| node_text(n, source))
+                {
+                    return infer_member_property_type(&prop)
+                        .unwrap_or_else(|| "unknown".to_owned());
                 }
                 "unknown".to_owned()
             }
@@ -552,7 +627,6 @@ impl TypeChecker {
                     return match op_text.as_str() {
                         "+" | "-" | "*" | "/" | "%" => "number".to_owned(),
                         "==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or" => "bool".to_owned(),
-                        "=" => "unknown".to_owned(),
                         _ => "unknown".to_owned(),
                     };
                 }
@@ -560,9 +634,7 @@ impl TypeChecker {
             }
             "parenthesized_expression" => node
                 .named_child(0)
-                .map(|n| self.infer_type(n, source))
-                .unwrap_or_else(|| "unknown".to_owned()),
-            "allocate_expression" => "unknown".to_owned(),
+                .map_or_else(|| "unknown".to_owned(), |n| self.infer_type(n, source)),
             _ => "unknown".to_owned(),
         }
     }
@@ -585,7 +657,9 @@ fn count_allocations(node: Node, count: &mut usize) {
 }
 
 fn node_text(node: Node, source: &str) -> String {
-    node.utf8_text(source.as_bytes()).unwrap_or_default().to_owned()
+    node.utf8_text(source.as_bytes())
+        .unwrap_or_default()
+        .to_owned()
 }
 
 fn infer_type_from_name(name: &str) -> &str {
@@ -624,8 +698,7 @@ fn types_compatible(left: &str, right: &str) -> bool {
         return true;
     }
     // allow timer/number comparisons/assignments in practice
-    (is_numeric_like(left) && is_numeric_like(right))
-        || ((left == "bool" || right == "bool") && (left == "bool" || right == "bool"))
+    is_numeric_like(left) && is_numeric_like(right) || left == "bool" || right == "bool"
 }
 
 fn types_assignable(left: &str, right: &str) -> bool {
@@ -651,7 +724,9 @@ fn is_snake_case(name: &str) -> bool {
             .all(is_snake_case);
     }
     let mut chars = name.chars();
-    let Some(first) = chars.next() else { return true; };
+    let Some(first) = chars.next() else {
+        return true;
+    };
     if !(first.is_ascii_lowercase() || first == '_') {
         return false;
     }
@@ -704,24 +779,22 @@ fn is_builtin_identifier(name: &str) -> bool {
 
 fn infer_builtin_identifier_type(name: &str) -> Option<String> {
     match name {
-        "current_player" => Some("player".to_owned()),
-        "current_object" => Some("object".to_owned()),
-        "current_team" => Some("team".to_owned()),
-        "no_player" => Some("player".to_owned()),
-        "no_object" => Some("object".to_owned()),
-        "no_team" => Some("team".to_owned()),
+        "current_player" | "no_player" => Some("player".to_owned()),
+        "current_object" | "no_object" => Some("object".to_owned()),
+        "current_team" | "no_team" => Some("team".to_owned()),
         _ => None,
     }
 }
 
 fn infer_member_property_type(prop: &str) -> Option<String> {
     match prop {
-        "number" => Some("number".to_owned()),
         "timer" => Some("timer".to_owned()),
         "team" => Some("team".to_owned()),
         "player" => Some("player".to_owned()),
         "object" => Some("object".to_owned()),
-        "score" | "frags" | "deaths" | "health" | "max_health" => Some("number".to_owned()),
+        "number" | "score" | "frags" | "deaths" | "health" | "max_health" => {
+            Some("number".to_owned())
+        }
         _ => None,
     }
 }
@@ -742,7 +815,12 @@ fn call_args(node: Node) -> Vec<Node> {
         .collect()
 }
 
-fn arg_count_error(name: &str, expected: usize, actual: usize, range: tree_sitter::Range) -> Diagnostic {
+fn arg_count_error(
+    name: &str,
+    expected: usize,
+    actual: usize,
+    range: tree_sitter::Range,
+) -> Diagnostic {
     Diagnostic::error(
         format!("`{name}` expects {expected} argument(s), but {actual} were provided."),
         range,
@@ -770,28 +848,14 @@ fn arg_type_error(
 }
 
 fn event_context_error(name: &str, current_event: Option<&str>) -> Option<String> {
-    match name {
-        "current_player" => {
-            if matches!(current_event, Some("pregame") | Some("init") | Some("object death")) {
-                return Some(format!(
-                    "'current_player' is not valid in '{}' event context",
-                    current_event.unwrap_or("unknown")
-                ));
-            }
-        }
-        "current_object" => {
-            if !matches!(current_event, Some("object death")) && current_event.is_some() {
-                // `current_object` is commonly used in object loops too; only hard-error in clearly wrong event blocks.
-                if matches!(current_event, Some("pregame") | Some("init")) {
-                    return Some(format!(
-                        "'current_object' is not valid in '{}' event context",
-                        current_event.unwrap_or("unknown")
-                    ));
-                }
-            }
-        }
-        _ => {}
+    match (name, current_event) {
+        ("current_player", Some(event @ ("pregame" | "init" | "object death"))) => Some(format!(
+            "'current_player' is not valid in '{event}' event context"
+        )),
+        // `current_object` is commonly used in object loops too; only hard-error in clearly wrong event blocks.
+        ("current_object", Some(event @ ("pregame" | "init"))) => Some(format!(
+            "'current_object' is not valid in '{event}' event context"
+        )),
+        _ => None,
     }
-    None
 }
-

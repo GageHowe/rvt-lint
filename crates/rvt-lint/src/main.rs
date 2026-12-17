@@ -1,6 +1,6 @@
 use anyhow::Context;
 use clap::Parser;
-use colored::*;
+use colored::{Color, Colorize};
 use glob::glob;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -155,7 +155,6 @@ fn main() -> anyhow::Result<std::process::ExitCode> {
     Ok(std::process::ExitCode::from(u8::from(exit_code != 0)))
 }
 
-
 fn collect_rvt_files(dir: &Path, visit: &mut impl FnMut(PathBuf)) -> anyhow::Result<()> {
     let mut entries = std::fs::read_dir(dir)
         .with_context(|| format!("Failed to read directory: {}", dir.display()))?
@@ -204,7 +203,9 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
     let mut type_checker = rules::type_check::TypeChecker::default();
     diagnostics.extend(type_checker.check(tree.root_node(), &source_code)?);
 
-    let has_errors = diagnostics.iter().any(|d| d.level == DiagnosticLevel::Error);
+    let has_errors = diagnostics
+        .iter()
+        .any(|d| d.level == DiagnosticLevel::Error);
 
     // Report diagnostics
     for diag in &diagnostics {
@@ -219,10 +220,10 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
             },
             indent_width: args.indent_width.max(1),
         });
-        let formatted = formatter.format(tree.root_node(), &source_code);
+        let formatted_source = formatter.format(tree.root_node(), &source_code);
 
-        if formatted != source_code {
-            std::fs::write(path, formatted)
+        if formatted_source != source_code {
+            std::fs::write(path, formatted_source)
                 .with_context(|| format!("Failed to write formatted file: {}", path.display()))?;
             println!("{} {}", "FIXED:".bold().green(), display_name);
         }
@@ -247,7 +248,12 @@ pub(crate) struct Diagnostic {
 }
 
 impl Diagnostic {
-    fn error(message: impl Into<String>, range: tree_sitter::Range, code: &'static str, url: &'static str) -> Self {
+    fn error(
+        message: impl Into<String>,
+        range: tree_sitter::Range,
+        code: &'static str,
+        url: &'static str,
+    ) -> Self {
         Self {
             level: DiagnosticLevel::Error,
             message: message.into(),
@@ -258,7 +264,12 @@ impl Diagnostic {
         }
     }
 
-    fn warning(message: impl Into<String>, range: tree_sitter::Range, code: &'static str, url: &'static str) -> Self {
+    fn warning(
+        message: impl Into<String>,
+        range: tree_sitter::Range,
+        code: &'static str,
+        url: &'static str,
+    ) -> Self {
         Self {
             level: DiagnosticLevel::Warning,
             message: message.into(),
@@ -322,7 +333,11 @@ impl Diagnostic {
                     line.len()
                 };
 
-                let width = if col_end > col_start { col_end - col_start } else { 1 };
+                let width = if col_end > col_start {
+                    col_end - col_start
+                } else {
+                    1
+                };
                 let color_func = match self.level {
                     DiagnosticLevel::Error => Color::Red,
                     DiagnosticLevel::Warning => Color::Yellow,
@@ -342,7 +357,12 @@ impl Diagnostic {
         }
 
         if let Some(url) = self.url {
-            eprintln!("   {}   {} help: for more information, see {}", "=".blue(), ">".blue(), url.underline());
+            eprintln!(
+                "   {}   {} help: for more information, see {}",
+                "=".blue(),
+                ">".blue(),
+                url.underline()
+            );
         }
         eprintln!();
     }
@@ -366,8 +386,7 @@ fn collect_syntax_errors(node: Node, diagnostics: &mut Vec<Diagnostic>) {
                 loop {
                     let child = cursor.node();
                     if child.kind() == "-" {
-                        message =
-                            "Use underscores (_) in names, not hyphens (-).".to_string();
+                        message = "Use underscores (_) in names, not hyphens (-).".to_string();
                         break;
                     }
                     if !cursor.goto_next_sibling() {
@@ -435,7 +454,6 @@ fn check_event_blocks(
     Ok(())
 }
 
-
 fn check_magic_numbers(
     tree: &tree_sitter::Tree,
     source: &str,
@@ -500,7 +518,8 @@ fn check_raw_indices(
             property: (identifier) @prop)
         index: (number) @idx) @full";
 
-    let query = Query::new(&language, query_str).context("Invalid tree-sitter query for raw indices")?;
+    let query =
+        Query::new(&language, query_str).context("Invalid tree-sitter query for raw indices")?;
     let mut cursor = QueryCursor::new();
     let mut matches = cursor.matches(&query, tree.root_node(), source.as_bytes());
 
@@ -512,7 +531,10 @@ fn check_raw_indices(
             continue;
         };
         let full_node = full_capture.node;
-        let obj_text = obj_capture.node.utf8_text(source.as_bytes()).unwrap_or_default();
+        let obj_text = obj_capture
+            .node
+            .utf8_text(source.as_bytes())
+            .unwrap_or_default();
 
         if matches!(obj_text, "global" | "player" | "object" | "team") {
             diagnostics.push(Diagnostic {
