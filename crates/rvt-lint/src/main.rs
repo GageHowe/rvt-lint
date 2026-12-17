@@ -38,9 +38,28 @@ fn main() -> anyhow::Result<std::process::ExitCode> {
 
     for pattern in &args.files {
         if pattern.contains('*') || pattern.contains('?') {
+            let mut matched_any = false;
             for entry in glob(pattern).context("Failed to read glob pattern")? {
                 let path = entry.context("Failed to read glob entry")?;
+                if path.is_dir() {
+                    collect_rvt_files(&path, &mut |p| {
+                        matched_any = true;
+                        let passed = match process_file(&mut parser, &p, &args) {
+                            Ok(passed) => passed,
+                            Err(err) => {
+                                eprintln!("{}: {err:#}", p.display());
+                                false
+                            }
+                        };
+                        if !passed {
+                            exit_code = 1;
+                        }
+                        results.push((p, passed));
+                    })?;
+                    continue;
+                }
                 if path.is_file() {
+                    matched_any = true;
                     let passed = match process_file(&mut parser, &path, &args) {
                         Ok(passed) => passed,
                         Err(err) => {
@@ -54,31 +73,33 @@ fn main() -> anyhow::Result<std::process::ExitCode> {
                     results.push((path, passed));
                 }
             }
+            if !matched_any {
+                eprintln!("{pattern}: no .rvt files matched pattern");
+                exit_code = 1;
+            }
         } else {
             let path = PathBuf::from(pattern);
             if path.is_dir() {
-                for entry in std::fs::read_dir(&path)
-                    .with_context(|| format!("Failed to read directory: {}", path.display()))?
-                {
-                    let entry = entry.with_context(|| {
-                        format!("Failed to read directory entry in: {}", path.display())
-                    })?;
-                    let p = entry.path();
-                    if p.is_file() && p.extension().is_some_and(|ext| ext == "rvt") {
-                        let passed = match process_file(&mut parser, &p, &args) {
-                            Ok(passed) => passed,
-                            Err(err) => {
-                                eprintln!("{}: {err:#}", p.display());
-                                false
-                            }
-                        };
-                        if !passed {
-                            exit_code = 1;
+                let mut found = false;
+                collect_rvt_files(&path, &mut |p| {
+                    found = true;
+                    let passed = match process_file(&mut parser, &p, &args) {
+                        Ok(passed) => passed,
+                        Err(err) => {
+                            eprintln!("{}: {err:#}", p.display());
+                            false
                         }
-                        results.push((p, passed));
+                    };
+                    if !passed {
+                        exit_code = 1;
                     }
+                    results.push((p, passed));
+                })?;
+                if !found {
+                    eprintln!("{}: no .rvt files found in directory", path.display());
+                    exit_code = 1;
                 }
-            } else {
+            } else if path.is_file() {
                 let passed = match process_file(&mut parser, &path, &args) {
                     Ok(passed) => passed,
                     Err(err) => {
@@ -90,6 +111,9 @@ fn main() -> anyhow::Result<std::process::ExitCode> {
                     exit_code = 1;
                 }
                 results.push((path, passed));
+            } else {
+                eprintln!("{}: file or directory not found", path.display());
+                exit_code = 1;
             }
         }
     }
@@ -103,6 +127,25 @@ fn main() -> anyhow::Result<std::process::ExitCode> {
     }
 
     Ok(std::process::ExitCode::from(u8::from(exit_code != 0)))
+}
+
+
+fn collect_rvt_files(dir: &Path, visit: &mut impl FnMut(PathBuf)) -> anyhow::Result<()> {
+    let mut entries = std::fs::read_dir(dir)
+        .with_context(|| format!("Failed to read directory: {}", dir.display()))?
+        .collect::<Result<Vec<_>, _>>()
+        .with_context(|| format!("Failed to read directory entry in: {}", dir.display()))?;
+    entries.sort_by_key(std::fs::DirEntry::path);
+
+    for entry in entries {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_rvt_files(&path, visit)?;
+        } else if path.is_file() && path.extension().is_some_and(|ext| ext == "rvt") {
+            visit(path);
+        }
+    }
+    Ok(())
 }
 
 fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Result<bool> {
