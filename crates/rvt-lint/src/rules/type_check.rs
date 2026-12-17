@@ -41,7 +41,7 @@ impl TypeChecker {
         count_allocations(root, &mut allocate_count);
         if allocate_count > 100 {
             diagnostics.push(Diagnostic::error(
-                format!("Allocation limit exceeded: {allocate_count}/100 temporary objects"),
+                format!("This script allocates too many temporary objects ({allocate_count}/100)."),
                 root.range(),
                 "E010",
                 "https://davidjcobb.github.io/ReachVariantEditor/script/variables.html",
@@ -55,7 +55,7 @@ impl TypeChecker {
                     SymbolKind::Declaration => "declaration",
                 };
                 diagnostics.push(Diagnostic::warning(
-                    format!("Unused {kind} '{name}'"),
+                    format!("`{name}` ({kind}) is declared but never used."),
                     info.range,
                     "W004",
                     "https://davidjcobb.github.io/ReachVariantEditor/script/alias.html",
@@ -63,7 +63,7 @@ impl TypeChecker {
             }
             if !is_snake_case(name) {
                 diagnostics.push(Diagnostic::warning(
-                    format!("Identifier '{name}' should use snake_case"),
+                    format!("Name `{name}` should use snake_case (for example: `my_name`)."),
                     info.range,
                     "W005",
                     "https://davidjcobb.github.io/ReachVariantEditor/script/syntax.html",
@@ -115,7 +115,7 @@ impl TypeChecker {
                 let has_priority = parent.children(&mut parent.walk()).any(|c| c.kind() == "network_priority_clause");
                 if !has_priority {
                     diagnostics.push(Diagnostic::warning(
-                        "Declaration is missing an explicit network priority",
+                        "This declaration is missing a network priority. Add one to make sync behavior explicit.",
                         parent.range(),
                         "W006",
                         "https://davidjcobb.github.io/ReachVariantEditor/script/variables.html",
@@ -185,7 +185,7 @@ impl TypeChecker {
     ) {
         if is_reserved_keyword(&name) {
             diagnostics.push(Diagnostic::error(
-                format!("Identifier '{name}' collides with a reserved keyword"),
+                format!("`{name}` is a reserved word, so it can't be used as a name."),
                 range,
                 "E011",
                 "https://davidjcobb.github.io/ReachVariantEditor/script/syntax.html",
@@ -196,7 +196,7 @@ impl TypeChecker {
             // RVT scripts commonly reuse alias names in different blocks/loops.
             // Without full scope resolution, treat as a warning to avoid false positives.
             diagnostics.push(Diagnostic::warning(
-                format!("Identifier '{name}' is declared more than once; consider a unique name"),
+                format!("`{name}` is declared more than once. Use a different name to avoid confusion."),
                 range,
                 "W007",
                 "https://davidjcobb.github.io/ReachVariantEditor/script/variables.html",
@@ -272,7 +272,7 @@ impl TypeChecker {
         let right_ty = self.infer_type(value_node, source);
         if !types_assignable(&left_ty, &right_ty) {
             diagnostics.push(Diagnostic::error(
-                format!("Cannot assign {right_ty} to {left_ty}"),
+                format!("Can't assign a {right_ty} value to a {left_ty} value here."),
                 node.range(),
                 "E006",
                 "https://davidjcobb.github.io/ReachVariantEditor/script/types.html",
@@ -298,7 +298,7 @@ impl TypeChecker {
                 if !is_numeric_like(&left_ty) || !is_numeric_like(&right_ty) {
                     diagnostics.push(Diagnostic::error(
                         format!(
-                            "Arithmetic operator '{op_text}' requires numeric operands, found {left_ty} and {right_ty}"
+                            "`{op_text}` only works with numbers, but this uses {left_ty} and {right_ty}."
                         ),
                         node.range(),
                         "E003",
@@ -310,7 +310,7 @@ impl TypeChecker {
                 if !is_numeric_like(&left_ty) || !is_numeric_like(&right_ty) {
                     diagnostics.push(Diagnostic::error(
                         format!(
-                            "Comparison operator '{op_text}' requires numeric operands, found {left_ty} and {right_ty}"
+                            "`{op_text}` compares numbers, but this uses {left_ty} and {right_ty}."
                         ),
                         node.range(),
                         "E004",
@@ -322,7 +322,7 @@ impl TypeChecker {
                 if !types_compatible(&left_ty, &right_ty) {
                     diagnostics.push(Diagnostic::error(
                         format!(
-                            "Equality operator '{op_text}' cannot compare incompatible types {left_ty} and {right_ty}"
+                            "Can't compare {left_ty} and {right_ty} with `{op_text}`."
                         ),
                         node.range(),
                         "E005",
@@ -334,7 +334,7 @@ impl TypeChecker {
                 if !is_bool_like(&left_ty) || !is_bool_like(&right_ty) {
                     diagnostics.push(Diagnostic::error(
                         format!(
-                            "Logical operator '{op_text}' requires boolean operands, found {left_ty} and {right_ty}"
+                            "`{op_text}` expects yes/no values, but this uses {left_ty} and {right_ty}."
                         ),
                         node.range(),
                         "E014",
@@ -346,7 +346,7 @@ impl TypeChecker {
                 // assignment compatibility
                 if !types_assignable(&left_ty, &right_ty) {
                     diagnostics.push(Diagnostic::error(
-                        format!("Cannot assign {right_ty} to {left_ty}"),
+                        format!("Can't assign a {right_ty} value to a {left_ty} value here."),
                         node.range(),
                         "E006",
                         "https://davidjcobb.github.io/ReachVariantEditor/script/types.html",
@@ -412,7 +412,7 @@ impl TypeChecker {
         // Unknown/object-like builtins are allowed to avoid false positives on engine-provided APIs.
         if obj_ty == "number" && matches!(prop.as_str(), "score" | "team" | "frags" | "deaths") {
             diagnostics.push(Diagnostic::error(
-                format!("Property '.{prop}' is not valid on type {obj_ty}"),
+                format!("`.{prop}` can't be used on a {obj_ty} value."),
                 node.range(),
                 "E007",
                 "https://davidjcobb.github.io/ReachVariantEditor/script/types.html",
@@ -420,7 +420,7 @@ impl TypeChecker {
         }
         if obj_ty == "team" && matches!(prop.as_str(), "health" | "is_of_type" | "place_at_me") {
             diagnostics.push(Diagnostic::error(
-                format!("Property '.{prop}' is not valid on type {obj_ty}"),
+                format!("`.{prop}` can't be used on a {obj_ty} value."),
                 node.range(),
                 "E007",
                 "https://davidjcobb.github.io/ReachVariantEditor/script/types.html",
@@ -484,7 +484,7 @@ impl TypeChecker {
             sym.used = true;
         } else if is_reserved_keyword(&name) {
             diagnostics.push(Diagnostic::error(
-                format!("Reserved keyword '{name}' cannot be used as an identifier"),
+                format!("`{name}` is a reserved word, so it can't be used as a name."),
                 node.range(),
                 "E011",
                 "https://davidjcobb.github.io/ReachVariantEditor/script/syntax.html",
@@ -744,7 +744,7 @@ fn call_args(node: Node) -> Vec<Node> {
 
 fn arg_count_error(name: &str, expected: usize, actual: usize, range: tree_sitter::Range) -> Diagnostic {
     Diagnostic::error(
-        format!("Function '{name}' expects {expected} argument(s), found {actual}"),
+        format!("`{name}` expects {expected} argument(s), but {actual} were provided."),
         range,
         "E008",
         "https://davidjcobb.github.io/ReachVariantEditor/script/functions.html",
@@ -760,7 +760,7 @@ fn arg_type_error(
 ) -> Diagnostic {
     Diagnostic::error(
         format!(
-            "Function '{name}' argument {} expects {expected}, found {actual}",
+            "`{name}` argument {} should be a {expected}, but this is a {actual}.",
             index + 1
         ),
         range,

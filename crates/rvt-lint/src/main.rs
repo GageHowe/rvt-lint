@@ -250,9 +250,12 @@ impl Diagnostic {
             DiagnosticLevel::Warning => "warning".bold().yellow(),
         };
 
-        let code_str = self.code.map(|c| format!("[{c}]")).unwrap_or_default();
+        let code_str = self.code.map_or(String::new(), |c| format!("[{c}]"));
 
-        eprintln!("{}: {} {}", label, self.message.bold(), code_str.cyan());
+        eprintln!("{}{} {}", label, ":".bold(), self.message.bold());
+        if !code_str.is_empty() {
+            eprintln!("  {} {}", "code:".blue(), code_str.cyan());
+        }
 
         eprintln!(
             "  {} {}:{}:{}",
@@ -317,24 +320,27 @@ fn collect_syntax_errors(node: Node, diagnostics: &mut Vec<Diagnostic>) {
     if node.is_error() || node.is_missing() {
         let msg = if node.is_missing() {
             match node.kind() {
-                "identifier" => "Expected a name (identifier) here.".to_string(),
-                "end" => "Expected 'end' to close this block.".to_string(),
-                "do" => "Expected 'do' keyword.".to_string(),
-                "then" => "Expected 'then' keyword.".to_string(),
-                _ => format!("Missing expected element: '{}'", node.kind()),
+                "identifier" => "Expected a name here.".to_string(),
+                "end" => "Expected `end` to close this block.".to_string(),
+                "do" => "Expected `do` here.".to_string(),
+                "then" => "Expected `then` here.".to_string(),
+                kind => format!("Missing `{kind}` here."),
             }
         } else {
-            let mut message = "Unexpected syntax here.".to_string();
-            
+            let mut message = "This code doesn't match RVT syntax here.".to_string();
+
             let mut cursor = node.walk();
             if cursor.goto_first_child() {
                 loop {
                     let child = cursor.node();
                     if child.kind() == "-" {
-                        message = "Unexpected hyphen. Identifiers in RVT use underscore_case, not hyphen-case.".to_string();
+                        message =
+                            "Use underscores (_) in names, not hyphens (-).".to_string();
                         break;
                     }
-                    if !cursor.goto_next_sibling() { break; }
+                    if !cursor.goto_next_sibling() {
+                        break;
+                    }
                 }
             }
             message
@@ -383,7 +389,7 @@ fn check_event_blocks(
                 if !seen_events.insert(event_name.to_owned()) {
                     diagnostics.push(Diagnostic::error(
                         format!(
-                            "Duplicate '{event_name}' block found. Only one '{event_name}' block is allowed."
+                            "This script already has an '{event_name}' block. Keep only one '{event_name}' block."
                         ),
                         node.range(),
                         "E002",
@@ -440,7 +446,7 @@ fn check_magic_numbers(
             }
 
             diagnostics.push(Diagnostic::warning(
-                format!("Magic number '{text}' used directly; consider naming it with an alias/constant"),
+                format!("The number '{text}' is used directly here. Consider giving it a name with `alias` so its purpose is clear."),
                 node.range(),
                 "W003",
                 "https://davidjcobb.github.io/ReachVariantEditor/script/variables.html",
@@ -480,7 +486,7 @@ fn check_raw_indices(
             diagnostics.push(Diagnostic {
                 level: DiagnosticLevel::Warning,
                 message: format!(
-                    "Directly accessing index of '{obj_text}' is discouraged. Use an 'alias' for clarity."
+                    "Using '{obj_text}[...]' directly makes scripts harder to read. Give it a name with `alias` and use that instead."
                 ),
                 range: full_node.range(),
                 code: Some("W001"),
