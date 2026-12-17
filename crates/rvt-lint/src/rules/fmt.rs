@@ -49,18 +49,22 @@ impl Formatter {
         match kind {
             "source_file" => {
                 let mut first = true;
+                let mut last_was_comment = false;
                 for child in node.children(&mut cursor) {
                     let ck = child.kind();
                     if ck == "line_comment" || ck == "block_comment" {
                         self.format_node(child, source, indent_level, result);
+                        first = false;
+                        last_was_comment = true;
                         continue;
                     }
 
-                    if !first {
+                    if !first && !last_was_comment {
                         self.ensure_blank_line(result);
                     }
                     self.format_node(child, source, indent_level, result);
                     first = false;
+                    last_was_comment = false;
                 }
             }
             "function_definition" | "for_each_statement" | "on_statement" | "if_statement" | "enum_definition" | "inline_statement" => {

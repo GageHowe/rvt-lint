@@ -92,6 +92,12 @@ Apply formatter fixes:
 rvt-lint --fix path/to/file.rvt
 ```
 
+Formatter options (used with `--fix`):
+
+```bash
+rvt-lint --fix --indent-style spaces --indent-width 2 path/to/file.rvt
+```
+
 ## Development
 
 ```bash
