@@ -735,24 +735,11 @@ fn infer_call_return_type(name: &str) -> Option<String> {
 }
 
 fn call_args(node: Node) -> Vec<Node> {
-    let mut args = Vec::new();
-    let mut cursor = node.walk();
-    for child in node.children(&mut cursor) {
-        if child.is_named() && node.field_name_for_child(child.id() as u32).is_none() {
-            // In this grammar, function is a field; other named children are args.
-            // field_name_for_child takes index (u32) but API differs across versions; fallback below.
-        }
-    }
-    // Fallback: collect named children except the `function` field node.
     let function_id = node.child_by_field_name("function").map(|n| n.id());
     let mut cursor = node.walk();
-    for child in node.named_children(&mut cursor) {
-        if Some(child.id()) == function_id {
-            continue;
-        }
-        args.push(child);
-    }
-    args
+    node.named_children(&mut cursor)
+        .filter(|child| Some(child.id()) != function_id)
+        .collect()
 }
 
 fn arg_count_error(name: &str, expected: usize, actual: usize, range: tree_sitter::Range) -> Diagnostic {
