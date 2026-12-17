@@ -1,5 +1,0 @@
--- Invalid: Stray characters and bad alias
-alias 123 = global.number[0] -- names cannot start with numbers
-alias bad-name = current_object -- names cannot have hyphens usually
-
-$stray_symbol

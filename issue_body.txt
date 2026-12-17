@@ -1,8 +1,0 @@
-Building on the initial tab-based auto-formatter, we need to expand its capabilities to handle more complex scenarios:
-
-- [ ] Comment Preservation: Ensure comments are preserved in their original relative position.
-- [ ] Complex Expression Formatting: Support multi-line formatting for long binary expressions (e.g., splitting 'and' / 'or' chains across lines).
-- [ ] Configurable Style: Allow users to toggle between tabs/spaces or set specific indentation depths.
-- [ ] Alignment: Add logic to vertically align assignment operators (=) in long blocks for readability.
-- [ ] Safety Checks: Ensure auto-formatting does not break the script's logic by preserving necessary whitespace in edge cases.
-- [ ] Integration with --fix: Ensure auto-formatting is only applied when --fix is passed.

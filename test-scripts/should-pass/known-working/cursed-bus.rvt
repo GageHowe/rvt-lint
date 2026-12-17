@@ -1,10 +1,15 @@
+-- This Gametype implements cursed vehicles!
+-- On spawn, every vehicle gets a random attachment, weighted so more powerful attachments are more rare.
+-- It can be pasted after any other gametype, except Reach Variant Editor does not allow multiple
+-- "on object death: do" blocks. So you need to merge them.
+
 alias Processed      = allocate object.number
 alias Attachment     = allocate object.object
 alias RandomAttach   = allocate global.number
 alias TargetVehicle  = allocate global.object
 alias AttachmentRoot = allocate global.object
 
--- a function that attaches AttachmentRoot to TargetVehicle
+-- attaches AttachmentRoot to TargetVehicle
 -- with an offset depending on TargetVehicle's type.
 function attach_root_to_vehicle_point()
     if TargetVehicle.is_of_type(banshee) then

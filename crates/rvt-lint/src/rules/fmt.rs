@@ -1,16 +1,22 @@
 use tree_sitter::Node;
 
-pub struct Formatter {}
+#[derive(Default)]
+pub struct Formatter;
 
 impl Formatter {
-    pub fn new() -> Self {
-        Self {}
+    #[must_use]
+    pub const fn new() -> Self {
+        Self
     }
 
+    #[must_use]
     pub fn format(&self, node: Node, source: &str) -> String {
         let mut result = String::new();
         self.format_node(node, source, 0, &mut result);
-        result.trim().to_string() + "\n"
+        let trimmed = result.trim();
+        let mut out = trimmed.to_owned();
+        out.push('\n');
+        out
     }
 
     fn format_node(&self, node: Node, source: &str, indent_level: usize, result: &mut String) {
@@ -114,15 +120,17 @@ impl Formatter {
                 }
             }
             "binary_expression" => {
-                let left = node.child_by_field_name("left").unwrap();
-                let op = node.child_by_field_name("operator").unwrap();
-                let right = node.child_by_field_name("right").unwrap();
-                
-                self.format_node(left, source, indent_level, result);
-                result.push(' ');
-                result.push_str(&op.utf8_text(source.as_bytes()).unwrap_or("").to_lowercase());
-                result.push(' ');
-                self.format_node(right, source, indent_level, result);
+                if let (Some(left), Some(op), Some(right)) = (
+                    node.child_by_field_name("left"),
+                    node.child_by_field_name("operator"),
+                    node.child_by_field_name("right"),
+                ) {
+                    self.format_node(left, source, indent_level, result);
+                    result.push(' ');
+                    result.push_str(&op.utf8_text(source.as_bytes()).unwrap_or("").to_lowercase());
+                    result.push(' ');
+                    self.format_node(right, source, indent_level, result);
+                }
             }
             "expression_statement" | "declaration_statement" | "alias_statement" => {
                 self.ensure_newline(result);
@@ -133,8 +141,9 @@ impl Formatter {
                 result.push('\n');
             }
             "call_expression" => {
-                let func = node.child_by_field_name("function").unwrap();
-                self.format_node(func, source, indent_level, result);
+                if let Some(func) = node.child_by_field_name("function") {
+                    self.format_node(func, source, indent_level, result);
+                }
                 result.push('(');
                 
                 let mut first_arg = true;

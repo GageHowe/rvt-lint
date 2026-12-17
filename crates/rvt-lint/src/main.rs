@@ -24,12 +24,14 @@ struct Args {
     fix: bool,
 }
 
-fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<std::process::ExitCode> {
     let args = Args::parse();
 
     let mut parser = TSParser::new();
     let language = tree_sitter_rvt::language();
-    parser.set_language(&language).context("Error loading RVT grammar")?;
+    parser
+        .set_language(&language)
+        .context("Error loading RVT grammar")?;
 
     let mut results = Vec::new();
     let mut exit_code = 0;
@@ -37,9 +39,15 @@ fn main() -> anyhow::Result<()> {
     for pattern in &args.files {
         if pattern.contains('*') || pattern.contains('?') {
             for entry in glob(pattern).context("Failed to read glob pattern")? {
-                let path = entry?;
+                let path = entry.context("Failed to read glob entry")?;
                 if path.is_file() {
-                    let passed = process_file(&mut parser, &path, &args).is_ok_and(|p| p);
+                    let passed = match process_file(&mut parser, &path, &args) {
+                        Ok(passed) => passed,
+                        Err(err) => {
+                            eprintln!("{}: {err:#}", path.display());
+                            false
+                        }
+                    };
                     if !passed {
                         exit_code = 1;
                     }
@@ -49,11 +57,21 @@ fn main() -> anyhow::Result<()> {
         } else {
             let path = PathBuf::from(pattern);
             if path.is_dir() {
-                for entry in std::fs::read_dir(&path)? {
-                    let entry = entry?;
+                for entry in std::fs::read_dir(&path)
+                    .with_context(|| format!("Failed to read directory: {}", path.display()))?
+                {
+                    let entry = entry.with_context(|| {
+                        format!("Failed to read directory entry in: {}", path.display())
+                    })?;
                     let p = entry.path();
                     if p.is_file() && p.extension().is_some_and(|ext| ext == "rvt") {
-                        let passed = process_file(&mut parser, &p, &args).is_ok_and(|p| p);
+                        let passed = match process_file(&mut parser, &p, &args) {
+                            Ok(passed) => passed,
+                            Err(err) => {
+                                eprintln!("{}: {err:#}", p.display());
+                                false
+                            }
+                        };
                         if !passed {
                             exit_code = 1;
                         }
@@ -61,7 +79,13 @@ fn main() -> anyhow::Result<()> {
                     }
                 }
             } else {
-                let passed = process_file(&mut parser, &path, &args).is_ok_and(|p| p);
+                let passed = match process_file(&mut parser, &path, &args) {
+                    Ok(passed) => passed,
+                    Err(err) => {
+                        eprintln!("{}: {err:#}", path.display());
+                        false
+                    }
+                };
                 if !passed {
                     exit_code = 1;
                 }
@@ -78,7 +102,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    std::process::exit(exit_code);
+    Ok(std::process::ExitCode::from(u8::from(exit_code != 0)))
 }
 
 fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Result<bool> {
@@ -86,11 +110,12 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
         .with_context(|| format!("Failed to read file: {}", path.display()))?;
     let display_name = path.display().to_string();
 
-    let tree = parser.parse(&source_code, None)
+    let tree = parser
+        .parse(&source_code, None)
         .context("Failed to parse")?;
 
     if args.show_ast {
-        println!("AST for {}:", display_name);
+        println!("AST for {display_name}:");
         println!("{}", tree.root_node().to_sexp());
     }
 
@@ -102,12 +127,12 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
     }
 
     // 2. Behavior/Logic Checks
-    check_event_blocks(&tree, &source_code, &mut diagnostics);
-    check_raw_indices(&tree, &source_code, &mut diagnostics);
-    
+    check_event_blocks(&tree, &source_code, &mut diagnostics)?;
+    check_raw_indices(&tree, &source_code, &mut diagnostics)?;
+
     // 3. Type Checking
-    let mut type_checker = rules::type_check::TypeChecker::new();
-    let type_errors = type_checker.check(tree.root_node(), &source_code);
+    let mut type_checker = rules::type_check::TypeChecker::default();
+    let type_errors = type_checker.check(tree.root_node(), &source_code)?;
     for err in type_errors {
         diagnostics.push(Diagnostic {
             level: DiagnosticLevel::Error,
@@ -129,9 +154,10 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
     if args.fix {
         let formatter = rules::fmt::Formatter::new();
         let formatted = formatter.format(tree.root_node(), &source_code);
-        
+
         if formatted != source_code {
-            std::fs::write(path, formatted)?;
+            std::fs::write(path, formatted)
+                .with_context(|| format!("Failed to write formatted file: {}", path.display()))?;
             println!("{} {}", "FIXED:".bold().green(), display_name);
         }
     }
@@ -139,7 +165,7 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
     Ok(!has_errors)
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum DiagnosticLevel {
     Error,
     Warning,
@@ -154,6 +180,7 @@ struct Diagnostic {
     _fix: Option<LintFix>,
 }
 
+#[allow(dead_code)]
 struct LintFix {
     _replacement: String,
 }
@@ -165,14 +192,9 @@ impl Diagnostic {
             DiagnosticLevel::Warning => "warning".bold().yellow(),
         };
 
-        let code_str = self.code.map(|c| format!("[{}]", c)).unwrap_or_default();
-        
-        eprintln!(
-            "{}: {} {}",
-            label,
-            self.message.bold(),
-            code_str.cyan()
-        );
+        let code_str = self.code.map(|c| format!("[{c}]")).unwrap_or_default();
+
+        eprintln!("{}: {} {}", label, self.message.bold(), code_str.cyan());
 
         eprintln!(
             "  {} {}:{}:{}",
@@ -187,7 +209,7 @@ impl Diagnostic {
         let end_row = self.range.end_point.row;
 
         if start_row > 0 {
-            if let Some(line) = lines.get(start_row - 1) {
+            if let Some(line) = lines.get(start_row.saturating_sub(1)) {
                 eprintln!(" {:>3} | {}", start_row.to_string().blue(), line);
             }
         }
@@ -195,16 +217,24 @@ impl Diagnostic {
         for row in start_row..=end_row {
             if let Some(line) = lines.get(row) {
                 eprintln!(" {:>3} | {}", (row + 1).to_string().blue(), line);
-                
-                let col_start = if row == start_row { self.range.start_point.column } else { 0 };
-                let col_end = if row == end_row { self.range.end_point.column } else { line.len() };
-                
+
+                let col_start = if row == start_row {
+                    self.range.start_point.column
+                } else {
+                    0
+                };
+                let col_end = if row == end_row {
+                    self.range.end_point.column
+                } else {
+                    line.len()
+                };
+
                 let width = if col_end > col_start { col_end - col_start } else { 1 };
                 let color_func = match self.level {
                     DiagnosticLevel::Error => Color::Red,
                     DiagnosticLevel::Warning => Color::Yellow,
                 };
-                
+
                 eprintln!(
                     "     | {:>padding$}{}",
                     "",
@@ -214,10 +244,8 @@ impl Diagnostic {
             }
         }
 
-        if end_row + 1 < lines.len() {
-            if let Some(line) = lines.get(end_row + 1) {
-                eprintln!(" {:>3} | {}", (end_row + 2).to_string().blue(), line);
-            }
+        if let Some(line) = lines.get(end_row + 1) {
+            eprintln!(" {:>3} | {}", (end_row + 2).to_string().blue(), line);
         }
 
         if let Some(url) = self.url {
@@ -275,10 +303,14 @@ fn collect_syntax_errors(node: Node, diagnostics: &mut Vec<Diagnostic>) {
     }
 }
 
-fn check_event_blocks(tree: &tree_sitter::Tree, source: &str, diagnostics: &mut Vec<Diagnostic>) {
+fn check_event_blocks(
+    tree: &tree_sitter::Tree,
+    source: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> anyhow::Result<()> {
     let language = tree_sitter_rvt::language();
-    let query_str = "(on_statement) @on"; 
-    let query = Query::new(&language, query_str).expect("Valid query");
+    let query_str = "(on_statement) @on";
+    let query = Query::new(&language, query_str).context("Invalid tree-sitter query for event blocks")?;
     let mut cursor = QueryCursor::new();
     let mut matches = cursor.matches(&query, tree.root_node(), source.as_bytes());
 
@@ -288,11 +320,13 @@ fn check_event_blocks(tree: &tree_sitter::Tree, source: &str, diagnostics: &mut 
         for capture in m.captures {
             let node = capture.node;
             if let Some(event_node) = node.child_by_field_name("event") {
-                let event_name = event_node.utf8_text(source.as_bytes()).unwrap_or("");
-                if !seen_events.insert(event_name.to_string()) {
+                let event_name = event_node.utf8_text(source.as_bytes()).unwrap_or_default();
+                if !seen_events.insert(event_name.to_owned()) {
                     diagnostics.push(Diagnostic {
                         level: DiagnosticLevel::Error,
-                        message: format!("Duplicate '{}' block found. Only one '{}' block is allowed.", event_name, event_name),
+                        message: format!(
+                            "Duplicate '{event_name}' block found. Only one '{event_name}' block is allowed."
+                        ),
                         range: node.range(),
                         code: Some("E002"),
                         url: Some("https://davidjcobb.github.io/ReachVariantEditor/script/events.html"),
@@ -302,28 +336,42 @@ fn check_event_blocks(tree: &tree_sitter::Tree, source: &str, diagnostics: &mut 
             }
         }
     }
+
+    Ok(())
 }
 
-fn check_raw_indices(tree: &tree_sitter::Tree, source: &str, diagnostics: &mut Vec<Diagnostic>) {
+fn check_raw_indices(
+    tree: &tree_sitter::Tree,
+    source: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> anyhow::Result<()> {
     let language = tree_sitter_rvt::language();
     let query_str = "(subscript_expression 
         object: (member_expression 
             object: (identifier) @obj 
             property: (identifier) @prop)
         index: (number) @idx) @full";
-        
-    let query = Query::new(&language, query_str).expect("Valid query");
+
+    let query = Query::new(&language, query_str).context("Invalid tree-sitter query for raw indices")?;
     let mut cursor = QueryCursor::new();
     let mut matches = cursor.matches(&query, tree.root_node(), source.as_bytes());
 
     while let Some(m) = matches.next() {
-        let full_node = m.captures[0].node;
-        let obj_text = m.captures[1].node.utf8_text(source.as_bytes()).unwrap_or("");
-        
+        let Some(full_capture) = m.captures.first() else {
+            continue;
+        };
+        let Some(obj_capture) = m.captures.get(1) else {
+            continue;
+        };
+        let full_node = full_capture.node;
+        let obj_text = obj_capture.node.utf8_text(source.as_bytes()).unwrap_or_default();
+
         if matches!(obj_text, "global" | "player" | "object" | "team") {
             diagnostics.push(Diagnostic {
                 level: DiagnosticLevel::Warning,
-                message: format!("Directly accessing index of '{}' is discouraged. Use an 'alias' for clarity.", obj_text),
+                message: format!(
+                    "Directly accessing index of '{obj_text}' is discouraged. Use an 'alias' for clarity."
+                ),
                 range: full_node.range(),
                 code: Some("W001"),
                 url: Some("https://davidjcobb.github.io/ReachVariantEditor/script/alias.html"),
@@ -331,4 +379,6 @@ fn check_raw_indices(tree: &tree_sitter::Tree, source: &str, diagnostics: &mut V
             });
         }
     }
+
+    Ok(())
 }
