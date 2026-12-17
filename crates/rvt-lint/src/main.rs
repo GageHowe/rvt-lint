@@ -129,20 +129,11 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
     // 2. Behavior/Logic Checks
     check_event_blocks(&tree, &source_code, &mut diagnostics)?;
     check_raw_indices(&tree, &source_code, &mut diagnostics)?;
+    check_magic_numbers(&tree, &source_code, &mut diagnostics)?;
 
     // 3. Type Checking
     let mut type_checker = rules::type_check::TypeChecker::default();
-    let type_errors = type_checker.check(tree.root_node(), &source_code)?;
-    for err in type_errors {
-        diagnostics.push(Diagnostic {
-            level: DiagnosticLevel::Error,
-            message: err,
-            range: tree.root_node().range(),
-            code: Some("E003"),
-            url: Some("https://davidjcobb.github.io/ReachVariantEditor/script/types.html"),
-            _fix: None,
-        });
-    }
+    diagnostics.extend(type_checker.check(tree.root_node(), &source_code)?);
 
     let has_errors = diagnostics.iter().any(|d| d.level == DiagnosticLevel::Error);
 
@@ -171,13 +162,37 @@ enum DiagnosticLevel {
     Warning,
 }
 
-struct Diagnostic {
+pub(crate) struct Diagnostic {
     level: DiagnosticLevel,
     message: String,
     range: tree_sitter::Range,
     code: Option<&'static str>,
     url: Option<&'static str>,
     _fix: Option<LintFix>,
+}
+
+impl Diagnostic {
+    fn error(message: impl Into<String>, range: tree_sitter::Range, code: &'static str, url: &'static str) -> Self {
+        Self {
+            level: DiagnosticLevel::Error,
+            message: message.into(),
+            range,
+            code: Some(code),
+            url: Some(url),
+            _fix: None,
+        }
+    }
+
+    fn warning(message: impl Into<String>, range: tree_sitter::Range, code: &'static str, url: &'static str) -> Self {
+        Self {
+            level: DiagnosticLevel::Warning,
+            message: message.into(),
+            range,
+            code: Some(code),
+            url: Some(url),
+            _fix: None,
+        }
+    }
 }
 
 #[allow(dead_code)]
@@ -310,7 +325,8 @@ fn check_event_blocks(
 ) -> anyhow::Result<()> {
     let language = tree_sitter_rvt::language();
     let query_str = "(on_statement) @on";
-    let query = Query::new(&language, query_str).context("Invalid tree-sitter query for event blocks")?;
+    let query =
+        Query::new(&language, query_str).context("Invalid tree-sitter query for event blocks")?;
     let mut cursor = QueryCursor::new();
     let mut matches = cursor.matches(&query, tree.root_node(), source.as_bytes());
 
@@ -322,16 +338,14 @@ fn check_event_blocks(
             if let Some(event_node) = node.child_by_field_name("event") {
                 let event_name = event_node.utf8_text(source.as_bytes()).unwrap_or_default();
                 if !seen_events.insert(event_name.to_owned()) {
-                    diagnostics.push(Diagnostic {
-                        level: DiagnosticLevel::Error,
-                        message: format!(
+                    diagnostics.push(Diagnostic::error(
+                        format!(
                             "Duplicate '{event_name}' block found. Only one '{event_name}' block is allowed."
                         ),
-                        range: node.range(),
-                        code: Some("E002"),
-                        url: Some("https://davidjcobb.github.io/ReachVariantEditor/script/events.html"),
-                        _fix: None,
-                    });
+                        node.range(),
+                        "E002",
+                        "https://davidjcobb.github.io/ReachVariantEditor/script/events.html",
+                    ));
                 }
             }
         }
@@ -340,6 +354,59 @@ fn check_event_blocks(
     Ok(())
 }
 
+
+fn check_magic_numbers(
+    tree: &tree_sitter::Tree,
+    source: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> anyhow::Result<()> {
+    let language = tree_sitter_rvt::language();
+    let query =
+        Query::new(&language, "(number) @n").context("Invalid tree-sitter query for numbers")?;
+    let mut cursor = QueryCursor::new();
+    let mut matches = cursor.matches(&query, tree.root_node(), source.as_bytes());
+
+    while let Some(m) = matches.next() {
+        for capture in m.captures {
+            let node = capture.node;
+            let text = node.utf8_text(source.as_bytes()).unwrap_or_default();
+            if matches!(text, "0" | "1" | "-1" | "2") {
+                continue;
+            }
+
+            // Ignore numbers that are part of declaration subscripts like global.number[0]
+            if let Some(parent) = node.parent() {
+                if parent.kind() == "subscript_expression" {
+                    if let Some(grand) = parent.parent() {
+                        if grand.kind() == "declaration_target"
+                            || grand.kind() == "declaration_statement"
+                        {
+                            continue;
+                        }
+                    }
+                }
+                // Ignore small literal offsets in attach_to(...) calls (common engine coordinates).
+                if parent.kind() == "call_expression" {
+                    if let Some(func) = parent.child_by_field_name("function") {
+                        let name = func.utf8_text(source.as_bytes()).unwrap_or_default();
+                        if name.ends_with("attach_to") {
+                            continue;
+                        }
+                    }
+                }
+            }
+
+            diagnostics.push(Diagnostic::warning(
+                format!("Magic number '{text}' used directly; consider naming it with an alias/constant"),
+                node.range(),
+                "W003",
+                "https://davidjcobb.github.io/ReachVariantEditor/script/variables.html",
+            ));
+        }
+    }
+
+    Ok(())
+}
 fn check_raw_indices(
     tree: &tree_sitter::Tree,
     source: &str,
