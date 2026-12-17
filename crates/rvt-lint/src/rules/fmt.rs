@@ -1,12 +1,35 @@
 use tree_sitter::Node;
 
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum IndentStyle {
+    Tabs,
+    Spaces,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct FormatConfig {
+    pub indent_style: IndentStyle,
+    pub indent_width: usize,
+}
+
+impl Default for FormatConfig {
+    fn default() -> Self {
+        Self {
+            indent_style: IndentStyle::Tabs,
+            indent_width: 4,
+        }
+    }
+}
+
 #[derive(Default)]
-pub struct Formatter;
+pub struct Formatter {
+    config: FormatConfig,
+}
 
 impl Formatter {
     #[must_use]
-    pub const fn new() -> Self {
-        Self
+    pub const fn new(config: FormatConfig) -> Self {
+        Self { config }
     }
 
     #[must_use]
@@ -186,7 +209,14 @@ impl Formatter {
     }
 
     fn append_indent(&self, level: usize, result: &mut String) {
-        result.push_str(&"\t".repeat(level));
+        match self.config.indent_style {
+            IndentStyle::Tabs => {
+                result.push_str(&"\t".repeat(level));
+            }
+            IndentStyle::Spaces => {
+                result.push_str(&" ".repeat(self.config.indent_width.saturating_mul(level)));
+            }
+        }
     }
 
     fn ensure_newline(&self, result: &mut String) {

@@ -8,6 +8,24 @@ use tree_sitter::{Node, Parser as TSParser, Query, QueryCursor, StreamingIterato
 
 mod rules;
 
+#[derive(Parser, Debug, Clone, Copy, Eq, PartialEq)]
+enum IndentStyle {
+    Tabs,
+    Spaces,
+}
+
+impl std::str::FromStr for IndentStyle {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_ascii_lowercase().as_str() {
+            "tabs" | "tab" => Ok(Self::Tabs),
+            "spaces" | "space" => Ok(Self::Spaces),
+            _ => Err("expected 'tabs' or 'spaces'".to_owned()),
+        }
+    }
+}
+
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct Args {
@@ -22,6 +40,14 @@ struct Args {
     /// Automatically fix some issues and format code
     #[arg(long)]
     fix: bool,
+
+    /// Indentation style used by --fix formatting (tabs or spaces)
+    #[arg(long, default_value = "tabs")]
+    indent_style: IndentStyle,
+
+    /// Number of spaces per indentation level when --indent-style=spaces
+    #[arg(long, default_value_t = 4)]
+    indent_width: usize,
 }
 
 fn main() -> anyhow::Result<std::process::ExitCode> {
@@ -186,7 +212,13 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
     }
 
     if args.fix {
-        let formatter = rules::fmt::Formatter::new();
+        let formatter = rules::fmt::Formatter::new(rules::fmt::FormatConfig {
+            indent_style: match args.indent_style {
+                IndentStyle::Tabs => rules::fmt::IndentStyle::Tabs,
+                IndentStyle::Spaces => rules::fmt::IndentStyle::Spaces,
+            },
+            indent_width: args.indent_width.max(1),
+        });
         let formatted = formatter.format(tree.root_node(), &source_code);
 
         if formatted != source_code {
