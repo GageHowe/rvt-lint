@@ -81,15 +81,27 @@ impl TypeChecker {
         diagnostics: &mut Vec<Diagnostic>,
     ) -> anyhow::Result<()> {
         let language = tree_sitter_rvt::language();
+        self.collect_aliases(&language, root, source, diagnostics)?;
+        self.collect_declarations(&language, root, source, diagnostics)?;
+        self.collect_enum_symbols(&language, root, source)?;
+        self.collect_function_symbols(&language, root, source)?;
+        Ok(())
+    }
 
-        // aliases: alias Name = ...
-        let alias_query = Query::new(
-            &language,
+    fn collect_aliases(
+        &mut self,
+        language: &tree_sitter::Language,
+        root: Node,
+        source: &str,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) -> anyhow::Result<()> {
+        let query = Query::new(
+            language,
             "(alias_statement name: (identifier) @name value: (_) @value)",
         )
         .context("Invalid tree-sitter query for aliases")?;
         let mut cursor = QueryCursor::new();
-        let mut matches = cursor.matches(&alias_query, root, source.as_bytes());
+        let mut matches = cursor.matches(&query, root, source.as_bytes());
         while let Some(m) = matches.next() {
             let Some(name_cap) = m.captures.iter().find(|c| c.index == 0) else {
                 continue;
@@ -107,15 +119,23 @@ impl TypeChecker {
                 diagnostics,
             );
         }
+        Ok(())
+    }
 
-        // declarations: declare global.number[0] ...
-        let decl_query = Query::new(
-            &language,
+    fn collect_declarations(
+        &mut self,
+        language: &tree_sitter::Language,
+        root: Node,
+        source: &str,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) -> anyhow::Result<()> {
+        let query = Query::new(
+            language,
             "(declaration_statement name: (declaration_target) @name)",
         )
         .context("Invalid tree-sitter query for declarations")?;
         let mut cursor = QueryCursor::new();
-        let mut matches = cursor.matches(&decl_query, root, source.as_bytes());
+        let mut matches = cursor.matches(&query, root, source.as_bytes());
         while let Some(m) = matches.next() {
             let Some(cap) = m.captures.first() else {
                 continue;
@@ -130,14 +150,7 @@ impl TypeChecker {
                 diagnostics,
             );
 
-            // warn on missing network priority for declare statements
             if let Some(parent) = cap.node.parent() {
-                if parent.kind() == "declaration_statement"
-                    && parent.child_by_field_name("value").is_none()
-                {
-                    // no-op: declarations without value are common
-                }
-                // network_priority_clause is an optional child; if absent, warn for declarations
                 let has_priority = parent
                     .children(&mut parent.walk())
                     .any(|c| c.kind() == "network_priority_clause");
@@ -151,12 +164,19 @@ impl TypeChecker {
                 }
             }
         }
+        Ok(())
+    }
 
-        // enum names / values (treat as known identifiers to avoid false positives)
-        let enum_name_query = Query::new(&language, "(enum_definition name: (identifier) @name)")
+    fn collect_enum_symbols(
+        &mut self,
+        language: &tree_sitter::Language,
+        root: Node,
+        source: &str,
+    ) -> anyhow::Result<()> {
+        let name_query = Query::new(language, "(enum_definition name: (identifier) @name)")
             .context("Invalid tree-sitter query for enum names")?;
         let mut cursor = QueryCursor::new();
-        let mut matches = cursor.matches(&enum_name_query, root, source.as_bytes());
+        let mut matches = cursor.matches(&name_query, root, source.as_bytes());
         while let Some(m) = matches.next() {
             let Some(cap) = m.captures.first() else {
                 continue;
@@ -166,14 +186,13 @@ impl TypeChecker {
                 ty: "enum".to_owned(),
                 kind: SymbolKind::Declaration,
                 range: cap.node.range(),
-                used: true, // enums may be referenced indirectly
+                used: true,
             });
         }
 
-        // enum values vary by grammar version; skip if unavailable.
-        if let Ok(enum_val_query) = Query::new(&language, "(enum_value name: (identifier) @name)") {
+        if let Ok(value_query) = Query::new(language, "(enum_value name: (identifier) @name)") {
             let mut cursor = QueryCursor::new();
-            let mut matches = cursor.matches(&enum_val_query, root, source.as_bytes());
+            let mut matches = cursor.matches(&value_query, root, source.as_bytes());
             while let Some(m) = matches.next() {
                 let Some(cap) = m.captures.first() else {
                     continue;
@@ -187,12 +206,19 @@ impl TypeChecker {
                 });
             }
         }
+        Ok(())
+    }
 
-        // function names
-        let fn_query = Query::new(&language, "(function_definition name: (identifier) @name)")
+    fn collect_function_symbols(
+        &mut self,
+        language: &tree_sitter::Language,
+        root: Node,
+        source: &str,
+    ) -> anyhow::Result<()> {
+        let query = Query::new(language, "(function_definition name: (identifier) @name)")
             .context("Invalid tree-sitter query for functions")?;
         let mut cursor = QueryCursor::new();
-        let mut matches = cursor.matches(&fn_query, root, source.as_bytes());
+        let mut matches = cursor.matches(&query, root, source.as_bytes());
         while let Some(m) = matches.next() {
             let Some(cap) = m.captures.first() else {
                 continue;
@@ -205,7 +231,6 @@ impl TypeChecker {
                 used: true,
             });
         }
-
         Ok(())
     }
 
