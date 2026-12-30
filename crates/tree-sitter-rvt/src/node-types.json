@@ -50,6 +50,10 @@
             "named": true
           },
           {
+            "type": "percent",
+            "named": true
+          },
+          {
             "type": "string",
             "named": true
           },
@@ -139,6 +143,10 @@
         {
           "type": "on_statement",
           "named": true
+        },
+        {
+          "type": "scoped_block_statement",
+          "named": true
         }
       ]
     }
@@ -181,6 +189,10 @@
           },
           {
             "type": "parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "percent",
             "named": true
           },
           {
@@ -237,6 +249,10 @@
         {
           "type": "on_statement",
           "named": true
+        },
+        {
+          "type": "scoped_block_statement",
+          "named": true
         }
       ]
     }
@@ -282,6 +298,10 @@
             "named": true
           },
           {
+            "type": "percent",
+            "named": true
+          },
+          {
             "type": "string",
             "named": true
           },
@@ -308,6 +328,10 @@
             "named": false
           },
           {
+            "type": "%=",
+            "named": false
+          },
+          {
             "type": "&",
             "named": false
           },
@@ -316,7 +340,15 @@
             "named": false
           },
           {
+            "type": "*=",
+            "named": false
+          },
+          {
             "type": "+",
+            "named": false
+          },
+          {
+            "type": "+=",
             "named": false
           },
           {
@@ -324,7 +356,15 @@
             "named": false
           },
           {
+            "type": "-=",
+            "named": false
+          },
+          {
             "type": "/",
+            "named": false
+          },
+          {
+            "type": "/=",
             "named": false
           },
           {
@@ -403,6 +443,10 @@
           },
           {
             "type": "parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "percent",
             "named": true
           },
           {
@@ -486,6 +530,10 @@
           "named": true
         },
         {
+          "type": "percent",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -548,6 +596,10 @@
           },
           {
             "type": "parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "percent",
             "named": true
           },
           {
@@ -619,42 +671,84 @@
       "required": false,
       "types": [
         {
-          "type": "alias_statement",
-          "named": true
-        },
-        {
-          "type": "declaration_statement",
-          "named": true
-        },
-        {
-          "type": "enum_definition",
-          "named": true
-        },
-        {
-          "type": "expression_statement",
-          "named": true
-        },
-        {
-          "type": "for_each_statement",
-          "named": true
-        },
-        {
-          "type": "function_definition",
-          "named": true
-        },
-        {
-          "type": "if_statement",
-          "named": true
-        },
-        {
-          "type": "inline_statement",
-          "named": true
-        },
-        {
-          "type": "on_statement",
+          "type": "enum_value",
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "enum_value",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "boolean",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "allocate_expression",
+            "named": true
+          },
+          {
+            "type": "binary_expression",
+            "named": true
+          },
+          {
+            "type": "boolean",
+            "named": true
+          },
+          {
+            "type": "call_expression",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "member_expression",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "percent",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "subscript_expression",
+            "named": true
+          },
+          {
+            "type": "unary_expression",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -695,6 +789,10 @@
         },
         {
           "type": "parenthesized_expression",
+          "named": true
+        },
+        {
+          "type": "percent",
           "named": true
         },
         {
@@ -753,6 +851,10 @@
             "named": true
           },
           {
+            "type": "percent",
+            "named": true
+          },
+          {
             "type": "string",
             "named": true
           },
@@ -805,6 +907,10 @@
         },
         {
           "type": "on_statement",
+          "named": true
+        },
+        {
+          "type": "scoped_block_statement",
           "named": true
         }
       ]
@@ -868,6 +974,10 @@
         {
           "type": "on_statement",
           "named": true
+        },
+        {
+          "type": "scoped_block_statement",
+          "named": true
         }
       ]
     }
@@ -910,6 +1020,10 @@
           },
           {
             "type": "parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "percent",
             "named": true
           },
           {
@@ -974,6 +1088,10 @@
         {
           "type": "on_statement",
           "named": true
+        },
+        {
+          "type": "scoped_block_statement",
+          "named": true
         }
       ]
     }
@@ -1021,6 +1139,10 @@
         {
           "type": "on_statement",
           "named": true
+        },
+        {
+          "type": "scoped_block_statement",
+          "named": true
         }
       ]
     }
@@ -1055,6 +1177,10 @@
           },
           {
             "type": "parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "percent",
             "named": true
           },
           {
@@ -1166,6 +1292,10 @@
         {
           "type": "on_statement",
           "named": true
+        },
+        {
+          "type": "scoped_block_statement",
+          "named": true
         }
       ]
     }
@@ -1208,6 +1338,10 @@
         },
         {
           "type": "parenthesized_expression",
+          "named": true
+        },
+        {
+          "type": "percent",
           "named": true
         },
         {
@@ -1280,6 +1414,57 @@
     }
   },
   {
+    "type": "scoped_block_statement",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "alias_statement",
+          "named": true
+        },
+        {
+          "type": "declaration_statement",
+          "named": true
+        },
+        {
+          "type": "enum_definition",
+          "named": true
+        },
+        {
+          "type": "expression_statement",
+          "named": true
+        },
+        {
+          "type": "for_each_statement",
+          "named": true
+        },
+        {
+          "type": "function_definition",
+          "named": true
+        },
+        {
+          "type": "if_statement",
+          "named": true
+        },
+        {
+          "type": "inline_statement",
+          "named": true
+        },
+        {
+          "type": "on_statement",
+          "named": true
+        },
+        {
+          "type": "scoped_block_statement",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "source_file",
     "named": true,
     "root": true,
@@ -1322,6 +1507,10 @@
         },
         {
           "type": "on_statement",
+          "named": true
+        },
+        {
+          "type": "scoped_block_statement",
           "named": true
         }
       ]
@@ -1368,6 +1557,10 @@
             "named": true
           },
           {
+            "type": "percent",
+            "named": true
+          },
+          {
             "type": "string",
             "named": true
           },
@@ -1407,6 +1600,10 @@
           },
           {
             "type": "parenthesized_expression",
+            "named": true
+          },
+          {
+            "type": "percent",
             "named": true
           },
           {
@@ -1462,6 +1659,10 @@
           "named": true
         },
         {
+          "type": "percent",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -1489,6 +1690,10 @@
     "named": false
   },
   {
+    "type": "%=",
+    "named": false
+  },
+  {
     "type": "&",
     "named": false
   },
@@ -1505,7 +1710,15 @@
     "named": false
   },
   {
+    "type": "*=",
+    "named": false
+  },
+  {
     "type": "+",
+    "named": false
+  },
+  {
+    "type": "+=",
     "named": false
   },
   {
@@ -1517,11 +1730,19 @@
     "named": false
   },
   {
+    "type": "-=",
+    "named": false
+  },
+  {
     "type": ".",
     "named": false
   },
   {
     "type": "/",
+    "named": false
+  },
+  {
+    "type": "/=",
     "named": false
   },
   {
@@ -1692,11 +1913,11 @@
   },
   {
     "type": "number",
-    "named": true
+    "named": false
   },
   {
     "type": "number",
-    "named": false
+    "named": true
   },
   {
     "type": "object",
@@ -1713,6 +1934,10 @@
   {
     "type": "or",
     "named": false
+  },
+  {
+    "type": "percent",
+    "named": true
   },
   {
     "type": "player",

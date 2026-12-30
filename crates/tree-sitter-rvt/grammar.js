@@ -16,6 +16,7 @@ module.exports = grammar({
         $.on_statement,
         $.if_statement,
         $.inline_statement,
+        $.scoped_block_statement,
         $.declaration_statement,
         $.alias_statement,
         $.expression_statement,
@@ -33,7 +34,13 @@ module.exports = grammar({
       ),
 
     enum_definition: ($) =>
-      seq("enum", field("name", $.identifier), repeat($._statement), "end"),
+      seq("enum", field("name", $.identifier), repeat($.enum_value), "end"),
+
+    enum_value: ($) =>
+      seq(
+        field("name", choice($.identifier, $.boolean)),
+        optional(seq("=", field("value", $._expression))),
+      ),
 
     for_each_statement: ($) =>
       seq(
@@ -89,6 +96,8 @@ module.exports = grammar({
     inline_statement: ($) =>
       seq("inline", ":", choice("do", "if", "altif", "alt"), repeat($._statement), "end"),
 
+    scoped_block_statement: ($) => seq("do", repeat($._statement), "end"),
+
     declaration_statement: ($) =>
       seq(
         "declare",
@@ -114,7 +123,14 @@ module.exports = grammar({
       ),
 
     _atom: ($) =>
-      choice($.identifier, $.number, $.string, $.boolean, $.parenthesized_expression),
+      choice(
+        $.identifier,
+        $.percent,
+        $.number,
+        $.string,
+        $.boolean,
+        $.parenthesized_expression,
+      ),
 
     parenthesized_expression: ($) => seq("(", $._expression, ")"),
 
@@ -150,6 +166,11 @@ module.exports = grammar({
       choice(
         ...[
           ["=", 0],
+          ["+=", 0],
+          ["-=", 0],
+          ["*=", 0],
+          ["/=", 0],
+          ["%=", 0],
           ["or", 1],
           ["and", 2],
           ["==", 3],
@@ -216,6 +237,7 @@ module.exports = grammar({
       ),
 
     identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
+    percent: () => /-?\d+%/,
     number: () => /\d+/,
     string: () => token(seq('"', repeat(choice(/[^"\\]+/, /\\./)), '"')),
     boolean: () => choice("true", "false", "none"),
