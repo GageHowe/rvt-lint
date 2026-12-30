@@ -190,7 +190,10 @@ impl TypeChecker {
             });
         }
 
-        if let Ok(value_query) = Query::new(language, "(enum_value name: (identifier) @name)") {
+        if let Ok(value_query) = Query::new(
+            language,
+            "(enum_value name: [(identifier) (boolean)] @name)",
+        ) {
             let mut cursor = QueryCursor::new();
             let mut matches = cursor.matches(&value_query, root, source.as_bytes());
             while let Some(m) = matches.next() {
@@ -595,7 +598,7 @@ impl TypeChecker {
 
     fn infer_type(&self, node: Node, source: &str) -> String {
         match node.kind() {
-            "number" => "number".to_owned(),
+            "number" | "percent" => "number".to_owned(),
             "string" => "string".to_owned(),
             "boolean" => "boolean".to_owned(),
             "identifier" => {
@@ -878,9 +881,9 @@ fn event_context_error(name: &str, current_event: Option<&str>) -> Option<String
             "'current_player' is not valid in '{event}' event context"
         )),
         // `current_object` is commonly used in object loops too; only hard-error in clearly wrong event blocks.
-        ("current_object", Some(event @ ("pregame" | "init"))) => Some(format!(
-            "'current_object' is not valid in '{event}' event context"
-        )),
+        ("current_object", Some("pregame")) => {
+            Some("'current_object' is not valid in 'pregame' event context".to_owned())
+        }
         _ => None,
     }
 }
