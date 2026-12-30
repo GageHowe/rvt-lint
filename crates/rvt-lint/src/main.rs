@@ -41,6 +41,10 @@ struct Args {
     #[arg(long)]
     fix: bool,
 
+    /// Only print error diagnostics (suppress warnings)
+    #[arg(long)]
+    errors_only: bool,
+
     /// Indentation style used by --fix formatting (tabs or spaces)
     #[arg(long, default_value = "tabs")]
     indent_style: IndentStyle,
@@ -209,7 +213,9 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
 
     // Report diagnostics
     for diag in &diagnostics {
-        diag.report(&display_name, &source_code);
+        if should_report_diagnostic(diag.level, args.errors_only) {
+            diag.report(&display_name, &source_code);
+        }
     }
 
     if args.fix {
@@ -236,6 +242,10 @@ fn process_file(parser: &mut TSParser, path: &Path, args: &Args) -> anyhow::Resu
 enum DiagnosticLevel {
     Error,
     Warning,
+}
+
+fn should_report_diagnostic(level: DiagnosticLevel, errors_only: bool) -> bool {
+    !errors_only || level == DiagnosticLevel::Error
 }
 
 pub(crate) struct Diagnostic {
@@ -551,4 +561,21 @@ fn check_raw_indices(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{should_report_diagnostic, DiagnosticLevel};
+
+    #[test]
+    fn reports_everything_by_default() {
+        assert!(should_report_diagnostic(DiagnosticLevel::Error, false));
+        assert!(should_report_diagnostic(DiagnosticLevel::Warning, false));
+    }
+
+    #[test]
+    fn reports_only_errors_when_requested() {
+        assert!(should_report_diagnostic(DiagnosticLevel::Error, true));
+        assert!(!should_report_diagnostic(DiagnosticLevel::Warning, true));
+    }
 }

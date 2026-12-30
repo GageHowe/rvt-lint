@@ -9,6 +9,7 @@ A Rust-based CLI linter for the RVT (Reach Variant Tool) scripting language usin
 - Best-practice warnings (raw index access, magic numbers, naming, unused aliases/decls)
 - `--show-ast` for debugging parsed structure
 - `--fix` to apply formatter fixes (where supported)
+- `--errors-only` to suppress warnings and print only errors
 
 ## References
 
