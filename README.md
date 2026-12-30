@@ -10,6 +10,12 @@ A Rust-based CLI linter for the RVT (Reach Variant Tool) scripting language usin
 - `--show-ast` for debugging parsed structure
 - `--fix` to apply formatter fixes (where supported)
 
+How to use
+
+- Install rust from https://rustup.rs/
+- run `cargo build --release`
+- copy the generated executable to your project or PATH
+
 ## References
 
 - [zed-rvt](https://github.com/GageHowe/zed-rvt)
